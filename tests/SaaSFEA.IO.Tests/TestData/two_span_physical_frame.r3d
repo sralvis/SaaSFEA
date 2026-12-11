@@ -1,0 +1,66 @@
+// Golden RISA-3D (.r3d) Two-Bay Portal Frame with Physical Member Auto-Meshing
+[RISA-3D]
+
+[.TITLE]
+"Two-Bay Physical Steel Portal Frame // Quoted Slash Test";
+
+[.UNITS]
+FT; IN; IN2; IN4; KIP; KIP/FT; KIP-FT; KSI; F; // US Customary RISA defaults
+
+[.NODES]
+// Node; X(ft); Y(ft); Z(ft)
+"N1"; 0; 0; 0;
+"N2"; 0; 15; 0;
+"N3"; 20; 0; 0;
+"N4"; 20; 15; 0;   // Intermediate node lying strictly on physical girder N2 -> N6
+"N5"; 40; 0; 0;
+"N6"; 40; 15; 0;
+
+[.BOUNDARY_CONDITIONS]
+"N1"; Reaction; Reaction; Reaction; Reaction; Reaction; Reaction; // Fixed base
+"N3"; Reaction; Reaction; Reaction; Free; Free; Free;             // Pinned center column
+"N5"; Reaction; Reaction; Reaction; Free; Free; Free;             // Pinned right column
+
+[.MATERIALS]
+// Label; Type; E(ksi); G(ksi); Nu; Alpha(/F); UnitWt(kcf); Fy(ksi); Fu(ksi)
+"A992"; "Steel"; 29000; 11153.846153846; 0.3; 6.5e-6; 0.49; 50; 65;
+
+[.SECTION_SETS]
+// Quoted RISA shape labels resolved via embedded AISC catalog + parametric rectangle
+"COL_SEC"; "HSS6x6x4"; "A992";
+"GIRDER_SEC"; "W14X90"; "A992";
+"TIE_SEC"; "RE12x24"; "A992";
+
+[.MEMBERS]
+// Label; I_Node; J_Node; K_Node; RotateDeg; "Section"; "Material"; I_Rel; J_Rel
+"COL_L"; "N1"; "N2"; ""; 0; "COL_SEC"; "A992"; "Fixed"; "Fixed";
+"COL_M"; "N3"; "N4"; ""; 0; "COL_SEC"; "A992"; "Fixed"; "Fixed";
+"COL_R"; "N5"; "N6"; ""; 0; "COL_SEC"; "A992"; "Fixed"; "Fixed";
+// Continuous physical girder spanning 40 ft from N2 to N6 through intermediate node N4
+"GIRDER"; "N2"; "N6"; ""; 0; "GIRDER_SEC"; "A992"; "Fixed"; "000001";
+
+[.BASIC_LOAD_CASES]
+// BLC; Name; Category; GravX; GravY; GravZ
+"1"; "DEAD"; "DL"; 0; 0; 0;
+"2"; "LIVE"; "LL"; 0; 0; 0;
+"3"; "WIND"; "WL"; 0; 0; 0;
+
+[.JOINT_LOADS]
+"N2"; "3"; "FX"; 15;
+
+[.POINT_LOADS]
+// Applied on physical member GIRDER: 25% = 10 ft (span 1 mid), 30 ft = 75% (span 2 mid)
+"GIRDER"; "2"; "Y"; -20; 25%;
+"GIRDER"; "2"; "Y"; -24; 30;
+
+[.DISTRIBUTED_LOADS]
+// Full-span uniform dead load using RISA 0;0 shorthand
+"GIRDER"; "1"; "Y"; -1.5; -1.5; 0; 0;
+// Partial trapezoidal live load from 10 ft to 30 ft (crosses intermediate node N4 at 20 ft)
+"GIRDER"; "2"; "Y"; -1.0; -3.0; 10; 30;
+
+[.LOAD_COMBINATIONS]
+"COMB_LRFD_1"; "LRFD"; "1"; 1.2; "2"; 1.6;
+"COMB_LRFD_2"; "LRFD"; "1"; 1.2; "2"; 0.5; "3"; 1.0;
+
+[.END]

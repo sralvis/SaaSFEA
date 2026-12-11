@@ -1,0 +1,53 @@
+// Golden RISA-2D (.r2d) Metric Frame with Plates and Line-Level Diagnostics
+[RISA-2D]
+
+[.TITLE]
+"2D Metric Frame with Plates";
+
+[.UNITS]
+M; MM; MM2; MM4; KN; KN/M; KN-M; MPA; C;
+
+[.NODES]
+5; // Optional RISA record-count line
+"1"; 0; 0;
+"2"; 0; 4;
+"3"; 3; 4; // Intermediate node on horizontal beam
+"4"; 6; 4;
+"5"; 6; 0;
+
+[.BOUNDARY_CONDITIONS]
+"1"; Reaction; Reaction; Reaction;
+"5"; T; Reaction; Free; // One-way T restraint triggers linearization warning
+
+[.MATERIALS]
+"S355"; "Steel"; 210000; 80769.2307692308; 0.3; 1.2e-5; 77.0; 355; 510;
+
+[.SECTION_SETS]
+"B_SEC"; "IPE200"; "S355";
+
+[.MEMBERS]
+"C1"; "1"; "2"; "B_SEC"; "S355"; "Fixed"; "Fixed";
+"B1"; "2"; "4"; "B_SEC"; "S355"; "Fixed"; "Pin";
+"C2"; "5"; "4"; "B_SEC"; "S355"; "Fixed"; "Fixed";
+
+[.PLATES]
+"P1"; "1"; "2"; "4"; "5"; 200; "S355";
+"P2"; "2"; "3"; "4"; ""; 150; "S355";
+
+[.CUSTOM_FOOTINGS]
+"F1"; "1"; 2.5; 2.5;
+
+[.BASIC_LOAD_CASES]
+"DL"; "Dead"; "DL"; 0; -1;
+"LL"; "Live"; "LL"; 0; 0;
+
+[.JOINT_LOADS]
+"2"; "LL"; "FX"; 25;
+
+[.DISTRIBUTED_LOADS]
+"B1"; "LL"; "Y"; -12; -12; 0%; 100%;
+
+[.LOAD_COMBINATIONS]
+"ULS_1"; "LRFD"; "DL"; 1.35; "LL"; 1.5;
+
+[.END]
