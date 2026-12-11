@@ -1,0 +1,185 @@
+@using SaaSFEA.IO.Sap2000
+
+@if (IsOpen && Result is not null)
+{
+    ImportReport report = Result.Report;
+    MappedEntityCounts counts = report.EntityCounts;
+
+    <div class="ez-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ez-diag-title">
+        <div class="ez-modal ez-diag-modal">
+            <div class="ez-modal-header">
+                <div class="ez-diag-header-left">
+                    <span id="ez-diag-title" class="ez-modal-title">Import Diagnostics</span>
+                    <span class="ez-badge ez-badge-accent">@report.SourceFormat</span>
+                    @if (report.HasWarnings)
+                    {
+                        <span class="ez-badge ez-badge-warning">@report.Warnings.Count warning(s)</span>
+                    }
+                    else
+                    {
+                        <span class="ez-badge ez-badge-success">Clean Import</span>
+                    }
+                </div>
+                <button type="button" class="ez-btn ez-btn-ghost ez-btn-icon" title="Close diagnostics modal" @onclick="Close">✕</button>
+            </div>
+
+            <div class="ez-modal-body">
+                <div class="ez-diag-meta-grid">
+                    <div class="ez-diag-meta-card">
+                        <span class="ez-diag-meta-label">Source File</span>
+                        <span class="ez-diag-meta-val ez-mono" title="@Result.FileName">@Result.FileName</span>
+                    </div>
+                    <div class="ez-diag-meta-card">
+                        <span class="ez-diag-meta-label">Detected Units → Display Preset</span>
+                        <span class="ez-diag-meta-val ez-mono">
+                            @report.DetectedUnits → <strong>@UnitSystem.FromPreset(report.MappedUnitPreset).Name</strong>
+                        </span>
+                    </div>
+                    <div class="ez-diag-meta-card">
+                        <span class="ez-diag-meta-label">Workspace Dimension</span>
+                        <span class="ez-diag-meta-val">
+                            @(Result.Snapshot.Dimension == AnalysisDimension.PlaneXY2D ? "2D X-Y Plane" : "3D Space Frame/Truss")
+                        </span>
+                    </div>
+                </div>
+
+                @if (Result.StaadUnitHistory is { Count: > 1 })
+                {
+                    <div class="ez-diag-note" title="Chronological STAAD.Pro UNIT command switches converted into canonical SI">
+                        <strong>Stateful UNIT Switches:</strong>
+                        <span class="ez-mono">@string.Join(" → ", Result.StaadUnitHistory)</span>
+                    </div>
+                }
+
+                @if (Result.PhysicalMemberMeshMap is { Count: > 0 })
+                {
+                    <div class="ez-diag-note" title="RISA physical members automatically split at intermediate collinear nodes">
+                        <strong>Physical Member Auto-Meshing:</strong>
+                        @string.Join("; ", Result.PhysicalMemberMeshMap.Select(kv => $"{kv.Key} → [{string.Join(", ", kv.Value)}]"))
+                    </div>
+                }
+
+                <div>
+                    <div class="ez-diag-section-title">Mapped Entities (@counts.TotalMappedEntities total)</div>
+                    <div class="ez-diag-counts-grid ez-mono">
+                        <div class="ez-diag-count"><span>Nodes</span><strong>@counts.Nodes</strong></div>
+                        <div class="ez-diag-count"><span>Materials</span><strong>@counts.Materials</strong></div>
+                        <div class="ez-diag-count"><span>Sections</span><strong>@counts.CrossSections</strong></div>
+                        <div class="ez-diag-count"><span>Members</span><strong>@counts.Members</strong></div>
+                        <div class="ez-diag-count"><span>Supports</span><strong>@counts.Supports</strong></div>
+                        <div class="ez-diag-count"><span>Load Cases</span><strong>@counts.LoadCases</strong></div>
+                        <div class="ez-diag-count"><span>Nodal Loads</span><strong>@counts.NodalLoads</strong></div>
+                        <div class="ez-diag-count"><span>Point Loads</span><strong>@counts.MemberPointLoads</strong></div>
+                        <div class="ez-diag-count"><span>Dist. Loads</span><strong>@counts.MemberDistributedLoads</strong></div>
+                        <div class="ez-diag-count"><span>Thermal Loads</span><strong>@counts.MemberThermalLoads</strong></div>
+                        <div class="ez-diag-count"><span>Combos</span><strong>@counts.LoadCombinations</strong></div>
+                        @if (counts.AreaElementsSkipped > 0)
+                        {
+                            <div class="ez-diag-count is-warn" title="2D plates/shells are scheduled in Phase 5">
+                                <span>Plates Skipped</span><strong>@counts.AreaElementsSkipped</strong>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                @if (report.TablesProcessed.Count > 0 || report.UnrecognizedTables.Count > 0)
+                {
+                    <div class="ez-diag-tables-row">
+                        @if (report.TablesProcessed.Count > 0)
+                        {
+                            <div>
+                                <div class="ez-diag-section-title">Processed Blocks / Tables (@report.TablesProcessed.Count)</div>
+                                <div class="ez-diag-chips">
+                                    @foreach (string t in report.TablesProcessed)
+                                    {
+                                        <span class="ez-badge">@t</span>
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        @if (report.UnrecognizedTables.Count > 0)
+                        {
+                            <div>
+                                <div class="ez-diag-section-title">Unsupported / Skipped Tables (@report.UnrecognizedTables.Count)</div>
+                                <div class="ez-diag-chips">
+                                    @foreach (string t in report.UnrecognizedTables)
+                                    {
+                                        <span class="ez-badge ez-badge-warning">@t</span>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+
+                <div>
+                    <div class="ez-diag-section-title">Line-Level Warnings &amp; Diagnostics (@report.Warnings.Count)</div>
+                    @if (!report.HasWarnings)
+                    {
+                        <div class="ez-diag-clean-box">
+                            ✓ Zero warnings emitted. All recognized entities were converted cleanly into canonical SI units.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ez-diag-warn-table-wrap">
+                            <table class="ez-table">
+                                <thead>
+                                    <tr>
+                                        <th>Line</th>
+                                        <th>Code</th>
+                                        <th>Section / Table</th>
+                                        <th>Message</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (ImportWarning warn in report.Warnings)
+                                    {
+                                        <tr>
+                                            <td class="ez-mono">@(warn.LineNumber > 0 ? warn.LineNumber.ToString() : "—")</td>
+                                            <td class="ez-mono"><span class="ez-badge ez-badge-warning">@warn.Code</span></td>
+                                            <td class="ez-mono">@(warn.TableName ?? "—")</td>
+                                            <td class="ez-diag-msg-cell">@warn.Message</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="ez-modal-footer">
+                @if (!State.ValidationResult.IsValid)
+                {
+                    <span class="ez-badge ez-badge-danger" title="Post-import model validation found structural errors">
+                        @State.ValidationResult.Errors.Count validation error(s)
+                    </span>
+                }
+                <div style="flex:1"></div>
+                <button type="button"
+                        class="ez-btn ez-btn-primary"
+                        title="Dismiss diagnostics and continue editing in the workspace"
+                        @onclick="Close">
+                    Done
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Inject] private ModelStateService State { get; set; } = default!;
+
+    /// <summary>Gets or sets whether the diagnostics modal is open.</summary>
+    [Parameter] public bool IsOpen { get; set; }
+
+    /// <summary>Gets or sets the import result whose diagnostics are displayed.</summary>
+    [Parameter] public UnifiedImportResult? Result { get; set; }
+
+    /// <summary>Invoked when the modal closes.</summary>
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    private Task Close() => OnClosed.InvokeAsync();
+}

@@ -7,6 +7,15 @@
     </div>
 
     <div class="ez-status-metrics ez-mono">
+        @if (State.LastImportDiagnostic is { } diag)
+        {
+            <button type="button"
+                    class="ez-badge ez-status-diag-btn @(diag.Report.HasWarnings ? "ez-badge-warning" : "ez-badge-success")"
+                    title="Inspect Import Diagnostics (mapped entities, unit conversions, and line-level warnings)"
+                    @onclick="OnDiagnosticsRequested">
+                @(diag.Report.HasWarnings ? $"Import: {diag.Report.Warnings.Count} warn" : "Import: OK")
+            </button>
+        }
         <span title="Nodes in model">N: @State.CurrentModel.Nodes.Count</span>
         <span title="Members in model">M: @State.CurrentModel.Members.Count</span>
         <span title="Supports in model">S: @State.CurrentModel.Supports.Count</span>
@@ -17,3 +26,8 @@
         </span>
     </div>
 </footer>
+
+@code {
+    /// <summary>Invoked when the user clicks the status bar Import Diagnostics badge.</summary>
+    [Parameter] public EventCallback OnDiagnosticsRequested { get; set; }
+}

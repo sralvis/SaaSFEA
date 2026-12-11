@@ -1,8 +1,12 @@
 <section class="ez-viewport-host" aria-label="Central structural viewport">
-    <StructuralViewport OnQuickTemplate="OnQuickTemplate" />
+    <StructuralViewport OnQuickTemplate="OnQuickTemplate"
+                        OnFileImported="OnFileImported" />
 </section>
 
 @code {
     /// <summary>Invoked when a quick template card is clicked from the empty state.</summary>
     [Parameter] public EventCallback<StructuralTemplateKind> OnQuickTemplate { get; set; }
+
+    /// <summary>Invoked when a file is dropped and imported onto the viewport.</summary>
+    [Parameter] public EventCallback<UnifiedImportResult> OnFileImported { get; set; }
 }

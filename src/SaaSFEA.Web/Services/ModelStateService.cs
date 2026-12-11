@@ -1,6 +1,7 @@
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Solvers;
 using SaaSFEA.Core.Units;
+using SaaSFEA.IO.Sap2000;
 using SaaSFEA.Web.Components.Viewport;
 
 namespace SaaSFEA.Web.Services;
@@ -118,8 +119,11 @@ public sealed class ModelStateService
     /// <summary>Gets the latest user-facing status bar message.</summary>
     public string StatusMessage { get; private set; } = "Ready — Select a Quick Structural Template or start defining Units & Materials.";
 
-    /// <summary>Gets whether the status message represents an error condition.</summary>
+    /// <summary>Gets the latest status message error flag.</summary>
     public bool IsStatusError { get; private set; }
+
+    /// <summary>Gets the diagnostic report from the most recent file import, if any.</summary>
+    public UnifiedImportResult? LastImportDiagnostic { get; private set; }
 
     /// <summary>Gets whether an undo operation is available.</summary>
     public bool CanUndo => _undoStack.Count > 0;
@@ -526,6 +530,74 @@ public sealed class ModelStateService
         return json;
     }
 
+    /// <summary>
+    /// Exports the current structural model to the specified <see cref="ModelFileFormat"/>
+    /// (<c>.sfea.json</c>, <c>.s2k</c>, <c>$2k</c>, <c>.r3d</c>, <c>.r2d</c>, or <c>.std</c>) 100% client-side.
+    /// </summary>
+    public UnifiedExportPayload ExportModel(
+        ModelFileFormat format,
+        UnitPreset? unitPresetOverride = null,
+        Sap2000CoordinateMapping sapMapping = Sap2000CoordinateMapping.ZUpToYUp)
+    {
+        UnifiedExportPayload payload = UnifiedModelIoService.Export(
+            _snapshot,
+            format,
+            unitPresetOverride,
+            sapMapping);
+        IsDirty = false;
+        SetStatus(
+            $"Exported {payload.FileName} ({UnifiedModelIoService.GetDisplayLabel(format)} — {CurrentModel.Nodes.Count} nodes, {CurrentModel.Members.Count} members).",
+            isError: false);
+        NotifyStateChanged();
+        return payload;
+    }
+
+    /// <summary>
+    /// Imports any supported structural model file (<c>.sfea.json</c>, <c>.s2k</c>, <c>$2k</c>,
+    /// <c>.r3d</c>, <c>.r2d</c>, or <c>.std</c>) into the workspace and stores its <see cref="UnifiedImportResult"/>.
+    /// </summary>
+    public UnifiedImportResult ImportFile(string content, string fileName, UnifiedImportOptions? options = null)
+    {
+        UnifiedImportResult result = UnifiedModelIoService.Import(content, fileName, options);
+        _snapshot = result.Snapshot;
+        _gridSpacingMetersOverride = null;
+        string warningSuffix = result.Report.HasWarnings
+            ? $" — {result.Report.Warnings.Count} warning(s)"
+            : string.Empty;
+        ResetTransientSessionState(
+            $"Imported '{result.FileName}' [{result.Report.SourceFormat}] ({result.Snapshot.Model.Nodes.Count} nodes, {result.Snapshot.Model.Members.Count} members{warningSuffix}).");
+        LastImportDiagnostic = result;
+        ActiveStep = WorkflowStepId.NodesAndGrids;
+        NotifyStateChanged();
+        return result;
+    }
+
+    /// <summary>
+    /// Attempts to import any supported structural model file safely, returning diagnostics and reporting errors to the status bar.
+    /// </summary>
+    public bool TryImportFile(
+        string content,
+        string fileName,
+        out UnifiedImportResult? importResult,
+        out string? errorMessage,
+        UnifiedImportOptions? options = null)
+    {
+        try
+        {
+            importResult = ImportFile(content, fileName, options);
+            errorMessage = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            importResult = null;
+            string fileLabel = string.IsNullOrWhiteSpace(fileName) ? "dropped file" : fileName;
+            errorMessage = $"Unable to import '{fileLabel}': {ex.Message}";
+            SetStatusError(errorMessage);
+            return false;
+        }
+    }
+
     /// <summary>Imports a <c>.sfea.json</c> payload into the workspace and clears undo history.</summary>
     public void ImportSfeaJson(string json, string? sourceFileName = null)
     {
@@ -652,6 +724,7 @@ public sealed class ModelStateService
         _undoStack.Clear();
         _redoStack.Clear();
         IsDirty = false;
+        LastImportDiagnostic = null;
         AnalysisResult = null;
         IsResultsStale = false;
         ActiveDiagram = ViewportDiagramKind.None;

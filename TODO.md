@@ -24,8 +24,8 @@
 - [x] Embed compressed client-side JSON shape & material catalogs (AISC v16.0 steel, common CISC/EN steel, NDS lumber, standard materials).
 - [x] Implement SAP2000 (`.s2k` / `$2k`) bidirectional parser & exporter in `SaaSFEA.IO` with round-trip tests.
 - [x] Implement RISA-3D / RISA-2D (`.r3d` / `.r2d`) bidirectional parser & exporter (including physical member auto-meshing) with round-trip tests.
-- [ ] Implement STAAD.Pro (`.std`) bidirectional parser & exporter (`UNIT` switching, `TO`/`BY`/`REPEAT` generators, `TABLE ST` lookups) with round-trip tests.
-- [ ] Wire client-side Import/Export UI workflow and Import Diagnostics Modal with line-level warning reporting.
+- [x] Implement STAAD.Pro (`.std`) bidirectional parser & exporter (`UNIT` switching, `TO`/`BY`/`REPEAT` generators, `TABLE ST` lookups) with round-trip tests.
+- [x] Wire client-side Import/Export UI workflow and Import Diagnostics Modal with line-level warning reporting.
 
 ## Priority 5: Plates/Shells, Nonlinearity, Dynamics & Web Worker (Phase 5)
 - [ ] Implement 3-node (DKT) and 4-node (DKQ / Mindlin-Reissner) Plate/Shell elements with area pressure loading, stress recovery, and slab/wall auto-meshing.

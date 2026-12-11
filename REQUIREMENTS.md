@@ -16,8 +16,8 @@
 | `FR-2.6` | Modal eigenvalue (Lanczos/Subspace), Response Spectrum (CQC/SRSS), and Linear Buckling solvers | `SaaSFEA.Core` | Phase 5 | Planned |
 | `FR-3.1` | Client-side SAP2000 (`.s2k` / `$2k`) bidirectional parser & exporter with diagnostics | `SaaSFEA.IO` | Phase 4 | Implemented |
 | `FR-3.2` | Client-side RISA-3D / RISA-2D (`.r3d` / `.r2d`) bidirectional parser & exporter with physical member meshing | `SaaSFEA.IO` | Phase 4 | Implemented |
-| `FR-3.3` | Client-side STAAD.Pro (`.std`) bidirectional parser & exporter with `UNIT` switching and `REPEAT`/`TO` expansion | `SaaSFEA.IO` | Phase 4 | Planned |
-| `FR-3.4` | Embedded AISC v16.0, CISC/EN, and NDS shape & material databases plus native `.sfea.json` serialization | `SaaSFEA.IO` | Phase 4 | Planned |
+| `FR-3.3` | Client-side STAAD.Pro (`.std`) bidirectional parser & exporter with `UNIT` switching and `REPEAT`/`TO` expansion | `SaaSFEA.IO` | Phase 4 | Implemented |
+| `FR-3.4` | Embedded AISC v16.0, CISC/EN, and NDS shape & material databases plus native `.sfea.json` serialization | `SaaSFEA.IO` | Phase 4 | Implemented |
 | `FR-4.1` | ANSI/AISC 360-22 (LRFD & ASD) steel design checks verified against AISC v16.0 Design Examples | `SaaSFEA.Core` | Phase 6 | Planned |
 | `FR-4.2` | ACI 318-19 concrete, AWC NDS wood, and AISI S100 cold-formed steel design checks | `SaaSFEA.Core` | Phase 6 | Planned |
 | `FR-4.3` | Printable/PDF engineering calculation reports with blank `Author / Checked By: _______________` blocks | `SaaSFEA.Web` | Phase 6 | Planned |

@@ -1,3 +1,4 @@
+@using SaaSFEA.IO.Sap2000
 @inject ModelStateService State
 
 @if (IsOpen)
@@ -15,15 +16,39 @@
                 @if (Mode == IoModalMode.Import)
                 {
                     <p class="ez-io-desc">
-                        Load a canonical <code>.sfea.json</code> model directly in your browser (100% client-side, zero server upload).
-                        Native text translators for <code>.s2k</code>, <code>.r3d/.r2d</code>, and <code>.std</code> are scheduled in Phase 4.
+                        Parse and convert structural models 100% client-side in your browser (zero server upload).
+                        Supported formats:
                     </p>
 
-                    <label class="ez-dropzone" for="ez-modal-file-input">
-                        <span class="ez-dropzone-title">Click to choose a <code>.sfea.json</code> file</span>
-                        <span class="ez-dropzone-sub">Canonical SI JSON schema (<code>sfea-v1</code>)</span>
+                    <div class="ez-io-formats-bar" aria-label="Supported import formats">
+                        <span class="ez-badge ez-badge-accent" title="Canonical SaaSFEA SI JSON">.sfea.json</span>
+                        <span class="ez-badge" title="CSI SAP2000 text file">.s2k</span>
+                        <span class="ez-badge" title="CSI SAP2000 backup text file">$2k</span>
+                        <span class="ez-badge" title="RISA-3D ASCII file">.r3d</span>
+                        <span class="ez-badge" title="RISA-2D ASCII file">.r2d</span>
+                        <span class="ez-badge" title="Bentley STAAD.Pro command file">.std</span>
+                    </div>
+
+                    <div class="ez-io-options-grid">
+                        <label class="ez-io-option" title="SAP2000 uses Z-Up by default; rotate R_x(-90 deg) so gravity acts along -GlobalY">
+                            <span class="ez-io-opt-label">SAP2000 Coordinate Mapping</span>
+                            <select class="ez-select" @bind="_sapCoordMapping">
+                                <option value="@Sap2000CoordinateMapping.ZUpToYUp">Z-Up → Y-Up (Standard)</option>
+                                <option value="@Sap2000CoordinateMapping.Identity">Identity (X→X, Y→Y, Z→Z)</option>
+                            </select>
+                        </label>
+
+                        <label class="ez-io-check" title="Automatically split RISA physical members at intermediate collinear nodes">
+                            <input type="checkbox" @bind="_autoMeshRisa" />
+                            <span>Auto-mesh RISA physical members at intermediate joints</span>
+                        </label>
+                    </div>
+
+                    <label class="ez-dropzone" for="ez-modal-file-input" title="Choose a .sfea.json, .s2k, $2k, .r3d, .r2d, or .std file">
+                        <span class="ez-dropzone-title">Click to choose a structural model file</span>
+                        <span class="ez-dropzone-sub">Accepts <code>.sfea.json</code>, <code>.s2k</code>, <code>.$2k</code>, <code>.r3d</code>, <code>.r2d</code>, <code>.std</code> (up to 20 MB)</span>
                         <InputFile id="ez-modal-file-input"
-                                   accept=".sfea.json,.json"
+                                   accept="@UnifiedModelIoService.FileAcceptFilter"
                                    OnChange="OnFileSelected"
                                    style="display:none" />
                     </label>
@@ -36,16 +61,52 @@
                 else
                 {
                     <p class="ez-io-desc">
-                        Download the current structural model in canonical SI <code>.sfea.json</code> format
-                        (<code>@State.GetSuggestedFileName()</code>).
+                        Export the current canonical SI model directly from your browser in any supported format:
                     </p>
 
+                    <div class="ez-export-format-grid" role="radiogroup" aria-label="Select export format">
+                        @foreach (ModelFileFormat fmt in ExportFormats)
+                        {
+                            <button type="button"
+                                    class="ez-export-fmt-btn @(_exportFormat == fmt ? "active" : "")"
+                                    title="@($"Export as {UnifiedModelIoService.GetDisplayLabel(fmt)}")"
+                                    @onclick="() => _exportFormat = fmt">
+                                <span class="ez-badge @(_exportFormat == fmt ? "ez-badge-accent" : "")">@UnifiedModelIoService.GetExtension(fmt)</span>
+                                <span>@GetShortFormatName(fmt)</span>
+                            </button>
+                        }
+                    </div>
+
+                    <div class="ez-io-options-grid">
+                        <label class="ez-io-option" title="Select output unit system for exported text files">
+                            <span class="ez-io-opt-label">Export Unit System</span>
+                            <select class="ez-select" @bind="_exportUnitPreset">
+                                @foreach (UnitSystem preset in UnitSystem.AllPresets)
+                                {
+                                    <option value="@preset.Preset">@preset.Name (@preset.LengthSymbol, @preset.ForceSymbol)</option>
+                                }
+                            </select>
+                        </label>
+
+                        @if (_exportFormat is ModelFileFormat.Sap2000S2k or ModelFileFormat.Sap2000Dollar2k)
+                        {
+                            <label class="ez-io-option" title="Select SAP2000 global coordinate convention on export">
+                                <span class="ez-io-opt-label">SAP2000 Axis Convention</span>
+                                <select class="ez-select" @bind="_sapCoordMapping">
+                                    <option value="@Sap2000CoordinateMapping.ZUpToYUp">Y-Up → Z-Up (Standard SAP2000)</option>
+                                    <option value="@Sap2000CoordinateMapping.Identity">Identity (X→X, Y→Y, Z→Z)</option>
+                                </select>
+                            </label>
+                        }
+                    </div>
+
                     <div class="ez-io-summary">
+                        <span>File: <strong class="ez-mono">@UnifiedModelIoService.GetSuggestedFileName(State.CurrentModel, _exportFormat)</strong></span>
                         <span>Nodes: <strong>@State.CurrentModel.Nodes.Count</strong></span>
                         <span>Members: <strong>@State.CurrentModel.Members.Count</strong></span>
                         <span>Supports: <strong>@State.CurrentModel.Supports.Count</strong></span>
                         <span>Load Cases: <strong>@State.CurrentModel.LoadCases.Count</strong></span>
-                        <span>Combinations: <strong>@State.CurrentModel.LoadCombinations.Count</strong></span>
+                        <span>Combos: <strong>@State.CurrentModel.LoadCombinations.Count</strong></span>
                     </div>
                 }
             </div>
@@ -54,8 +115,11 @@
                 <button type="button" class="ez-btn" @onclick="Close">Close</button>
                 @if (Mode == IoModalMode.Export)
                 {
-                    <button type="button" class="ez-btn ez-btn-primary" @onclick="TriggerExport">
-                        ⬇ Download .sfea.json
+                    <button type="button"
+                            class="ez-btn ez-btn-primary"
+                            title="Generate and download the selected file format 100% client-side"
+                            @onclick="TriggerExport">
+                        ⬇ Download @UnifiedModelIoService.GetExtension(_exportFormat)
                     </button>
                 }
             </div>
@@ -67,7 +131,22 @@
     /// <summary>Determines whether the modal displays Import or Export controls.</summary>
     public enum IoModalMode { Import, Export }
 
+    private static readonly ModelFileFormat[] ExportFormats =
+    [
+        ModelFileFormat.SfeaJson,
+        ModelFileFormat.Sap2000S2k,
+        ModelFileFormat.Sap2000Dollar2k,
+        ModelFileFormat.Risa3D,
+        ModelFileFormat.Risa2D,
+        ModelFileFormat.StaadPro,
+    ];
+
     private string? _errorMessage;
+    private ModelFileFormat _exportFormat = ModelFileFormat.SfeaJson;
+    private UnitPreset _exportUnitPreset = UnitPreset.KipFt;
+    private Sap2000CoordinateMapping _sapCoordMapping = Sap2000CoordinateMapping.ZUpToYUp;
+    private bool _autoMeshRisa = true;
+    private bool _wasOpen;
 
     /// <summary>Gets or sets whether the modal is open.</summary>
     [Parameter] public bool IsOpen { get; set; }
@@ -75,11 +154,26 @@
     /// <summary>Gets or sets the modal mode.</summary>
     [Parameter] public IoModalMode Mode { get; set; } = IoModalMode.Import;
 
-    /// <summary>Invoked when the user triggers a .sfea.json download.</summary>
-    [Parameter] public EventCallback OnDownloadSfeaJson { get; set; }
+    /// <summary>Invoked when a file has been imported so the parent shell can display diagnostics.</summary>
+    [Parameter] public EventCallback<UnifiedImportResult> OnImported { get; set; }
+
+    /// <summary>Invoked when the user triggers a client-side export download.</summary>
+    [Parameter] public EventCallback<UnifiedExportPayload> OnExportPayload { get; set; }
 
     /// <summary>Invoked when the modal closes.</summary>
     [Parameter] public EventCallback OnClosed { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (IsOpen && !_wasOpen)
+        {
+            _errorMessage = null;
+            _exportUnitPreset = State.ActiveUnits.Preset;
+        }
+
+        _wasOpen = IsOpen;
+    }
 
     private async Task OnFileSelected(InputFileChangeEventArgs e)
     {
@@ -89,19 +183,28 @@
         {
             using Stream stream = file.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024);
             using var reader = new StreamReader(stream);
-            string json = await reader.ReadToEndAsync();
-            State.ImportSfeaJson(json, file.Name);
+            string text = await reader.ReadToEndAsync();
+            var options = new UnifiedImportOptions
+            {
+                Sap2000CoordinateMapping = _sapCoordMapping,
+                AutoMeshRisaPhysicalMembers = _autoMeshRisa,
+            };
+
+            UnifiedImportResult result = State.ImportFile(text, file.Name, options);
             await Close();
+            await OnImported.InvokeAsync(result);
         }
         catch (Exception ex)
         {
-            _errorMessage = $"Unable to load '{file.Name}': {ex.Message}";
+            _errorMessage = $"Unable to import '{file.Name}': {ex.Message}";
+            State.SetStatusError(_errorMessage);
         }
     }
 
     private async Task TriggerExport()
     {
-        await OnDownloadSfeaJson.InvokeAsync();
+        UnifiedExportPayload payload = State.ExportModel(_exportFormat, _exportUnitPreset, _sapCoordMapping);
+        await OnExportPayload.InvokeAsync(payload);
         await Close();
     }
 
@@ -110,4 +213,15 @@
         _errorMessage = null;
         return OnClosed.InvokeAsync();
     }
+
+    private static string GetShortFormatName(ModelFileFormat fmt) => fmt switch
+    {
+        ModelFileFormat.SfeaJson => "SaaSFEA JSON",
+        ModelFileFormat.Sap2000S2k => "SAP2000 (.s2k)",
+        ModelFileFormat.Sap2000Dollar2k => "SAP2000 ($2k)",
+        ModelFileFormat.Risa3D => "RISA-3D",
+        ModelFileFormat.Risa2D => "RISA-2D",
+        ModelFileFormat.StaadPro => "STAAD.Pro",
+        _ => fmt.ToString(),
+    };
 }

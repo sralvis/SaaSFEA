@@ -16,15 +16,16 @@
         <WorkflowRail OnOpenTemplatesRequested="OpenNewWizard" />
 
         <main class="ez-workspace @(State.DockMode == PanelDockMode.Right ? "split-right" : "split-bottom")">
-            <ViewportHost OnQuickTemplate="OpenWizardWithTemplate" />
+            <ViewportHost OnQuickTemplate="OpenWizardWithTemplate"
+                          OnFileImported="HandleFileImported" />
             <SpreadsheetDockPanel />
         </main>
     </div>
 
-    <StatusBar />
+    <StatusBar OnDiagnosticsRequested="OpenLastDiagnostics" />
 
     <InputFile id="ez-toolbar-open-file"
-               accept=".sfea.json,.json"
+               accept="@UnifiedModelIoService.FileAcceptFilter"
                OnChange="OnOpenFileSelected"
                style="display:none" />
 
@@ -34,8 +35,13 @@
 
     <ImportExportModal IsOpen="_ioModalOpen"
                        Mode="_ioModalMode"
-                       OnDownloadSfeaJson="SaveSfeaJsonAsync"
+                       OnImported="HandleModalImported"
+                       OnExportPayload="DownloadExportPayloadAsync"
                        OnClosed="() => _ioModalOpen = false" />
+
+    <ImportDiagnosticsModal IsOpen="_diagModalOpen"
+                            Result="_activeDiagnostic"
+                            OnClosed="() => _diagModalOpen = false" />
 </div>
 
 @code {
@@ -46,6 +52,8 @@
     private StructuralTemplateKind _wizardTemplate = StructuralTemplateKind.Beam2D;
     private bool _ioModalOpen;
     private ImportExportModal.IoModalMode _ioModalMode = ImportExportModal.IoModalMode.Import;
+    private bool _diagModalOpen;
+    private UnifiedImportResult? _activeDiagnostic;
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -104,6 +112,30 @@
         _ioModalOpen = true;
     }
 
+    private void OpenLastDiagnostics()
+    {
+        if (State.LastImportDiagnostic is not null)
+        {
+            _activeDiagnostic = State.LastImportDiagnostic;
+            _diagModalOpen = true;
+        }
+    }
+
+    private void HandleModalImported(UnifiedImportResult result)
+    {
+        _activeDiagnostic = result;
+        _diagModalOpen = true;
+    }
+
+    private void HandleFileImported(UnifiedImportResult result)
+    {
+        if (result.Format != ModelFileFormat.SfeaJson || result.Report.HasWarnings)
+        {
+            _activeDiagnostic = result;
+            _diagModalOpen = true;
+        }
+    }
+
     private async Task TriggerOpenFile()
     {
         if (_shellModule is not null)
@@ -117,17 +149,24 @@
         IBrowserFile file = e.File;
         using Stream stream = file.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024);
         using var reader = new StreamReader(stream);
-        string json = await reader.ReadToEndAsync();
-        State.TryImportSfeaJson(json, file.Name, out _);
+        string text = await reader.ReadToEndAsync();
+        if (State.TryImportFile(text, file.Name, out UnifiedImportResult? result, out _) && result is not null)
+        {
+            HandleFileImported(result);
+        }
     }
 
-    private async Task SaveSfeaJsonAsync()
+    private Task SaveSfeaJsonAsync()
     {
-        string json = State.ExportSfeaJson();
-        string fileName = State.GetSuggestedFileName();
+        UnifiedExportPayload payload = State.ExportModel(ModelFileFormat.SfeaJson);
+        return DownloadExportPayloadAsync(payload);
+    }
+
+    private async Task DownloadExportPayloadAsync(UnifiedExportPayload payload)
+    {
         if (_shellModule is not null)
         {
-            await _shellModule.InvokeVoidAsync("downloadTextFile", fileName, json, "application/json");
+            await _shellModule.InvokeVoidAsync("downloadTextFile", payload.FileName, payload.Content, payload.MimeType);
         }
     }
 

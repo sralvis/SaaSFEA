@@ -1415,9 +1415,21 @@ export function mountViewport(containerEl, dotNetRef) {
         }
     };
 
-    // Drag-and-drop .sfea.json loading across the viewport host
+    // Drag-and-drop structural model loading (.sfea.json, .s2k, $2k, .r3d, .r2d, .std) across the viewport host
     const dropTarget = containerEl.closest(".ez-viewport-host") || containerEl;
     let dragDepth = 0;
+
+    const isSupportedDropFile = (name) => {
+        const lower = (name || "").toLowerCase();
+        return lower.endsWith(".sfea.json") ||
+            lower.endsWith(".json") ||
+            lower.endsWith(".s2k") ||
+            lower.endsWith(".$2k") ||
+            lower.endsWith("$2k") ||
+            lower.endsWith(".r3d") ||
+            lower.endsWith(".r2d") ||
+            lower.endsWith(".std");
+    };
 
     const hasFileDrag = (e) =>
         e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
@@ -1457,11 +1469,10 @@ export function mountViewport(containerEl, dotNetRef) {
         }
 
         const file = files[0];
-        const lower = (file.name || "").toLowerCase();
-        if (!lower.endsWith(".sfea.json") && !lower.endsWith(".json")) {
+        if (!isSupportedDropFile(file.name)) {
             await dotNetRef.invokeMethodAsync(
                 "HandleViewportDropErrorAsync",
-                `Unsupported dropped file '${file.name}'. Drop a .sfea.json structural model file.`
+                `Unsupported dropped file '${file.name}'. Drop a .sfea.json, .s2k, $2k, .r3d, .r2d, or .std model file.`
             );
             return;
         }

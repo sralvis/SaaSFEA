@@ -13,8 +13,9 @@
                 <div class="ez-empty-eyebrow">100% CLIENT-SIDE BLAZOR WASM FEA</div>
                 <h2 class="ez-empty-title">Start a Structural Model</h2>
                 <p class="ez-empty-subtitle">
-                    Choose a quick structural template wizard below, drag &amp; drop an existing
-                    <code>.sfea.json</code> file onto the canvas, or sketch directly on the snap grid.
+                    Choose a quick structural template wizard below, drag &amp; drop a
+                    <code>.sfea.json</code>, <code>.s2k</code>, <code>$2k</code>, <code>.r3d</code>, <code>.r2d</code>, or <code>.std</code> file onto the canvas,
+                    or sketch directly on the snap grid.
                 </p>
 
                 <div class="ez-template-grid">
@@ -72,8 +73,8 @@
         <div class="ez-vp-drop-overlay" role="status" aria-live="polite">
             <div class="ez-vp-drop-card">
                 <div class="ez-vp-drop-icon">⬇</div>
-                <div class="ez-vp-drop-title">Drop <code>.sfea.json</code> File to Load Model</div>
-                <div class="ez-vp-drop-sub">100% client-side parsing &amp; automatic camera framing</div>
+                <div class="ez-vp-drop-title">Drop Structural Model File to Import</div>
+                <div class="ez-vp-drop-sub">100% client-side parsing (<code>.sfea.json</code>, <code>.s2k</code>, <code>$2k</code>, <code>.r3d</code>, <code>.r2d</code>, <code>.std</code>)</div>
             </div>
         </div>
     }
@@ -351,7 +352,7 @@
             }
             else
             {
-                <span>Three.js WebGL Ready — Click node/member to sync with tables, or drag &amp; drop <code>.sfea.json</code></span>
+                <span>Three.js WebGL Ready — Click node/member to sync with tables, or drag &amp; drop <code>.sfea.json</code> / <code>.s2k</code> / <code>.r3d</code> / <code>.std</code></span>
             }
         </div>
     }
@@ -408,6 +409,9 @@
 
     /// <summary>Invoked when the user clicks a quick template card from the empty state.</summary>
     [Parameter] public EventCallback<StructuralTemplateKind> OnQuickTemplate { get; set; }
+
+    /// <summary>Invoked after a dropped file is imported so the shell can open diagnostics.</summary>
+    [Parameter] public EventCallback<UnifiedImportResult> OnFileImported { get; set; }
 
     private ViewportCameraView EffectiveCamera =>
         State.Dimension == AnalysisDimension.PlaneXY2D ? ViewportCameraView.XY : _camera;
@@ -756,15 +760,19 @@
         }
     }
 
-    /// <summary>Loads a dropped <c>.sfea.json</c> file directly in the browser without server upload.</summary>
+    /// <summary>Loads a dropped structural model file directly in the browser without server upload.</summary>
     [JSInvokable]
-    public void HandleViewportFileDropAsync(string fileName, string jsonText)
+    public async Task HandleViewportFileDropAsync(string fileName, string fileText)
     {
         _isDragOver = false;
-        if (State.TryImportSfeaJson(jsonText, fileName, out _))
+        if (State.TryImportFile(fileText, fileName, out UnifiedImportResult? result, out _))
         {
             _emptyCardDismissed = false;
             _pendingForceCameraFit = true;
+            if (result is not null)
+            {
+                await OnFileImported.InvokeAsync(result);
+            }
         }
 
         StateHasChanged();
