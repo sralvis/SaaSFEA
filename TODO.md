@@ -5,7 +5,7 @@
 - [x] Configure `nginx.conf` and `wwwroot/index.html` dynamic `<base href>` (`/fea/` and `/beta/fea/`).
 - [x] Create `Directory.Build.props` (`net10.0`, `Nullable=enable`, `TreatWarningsAsErrors=true`, XML docs) and `SaaSFEA.sln` with `src/SaaSFEA.Core`, `src/SaaSFEA.IO`, `src/SaaSFEA.Web`, `tests/SaaSFEA.Core.Tests`, and `tests/SaaSFEA.IO.Tests`.
 - [x] Wire shared theme CSS tokens from `theEngineeringZone` in `src/SaaSFEA.Web/wwwroot/index.html` (no duplicate theme CSS; minimal localhost fallback variables).
-- [ ] Implement strongly-typed SI internal storage and `UnitSystem` converter (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) with non-negative geometry guards and xUnit coverage.
+- [x] Implement strongly-typed SI internal storage and `UnitSystem` converter (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) with non-negative geometry guards and xUnit coverage.
 
 ## Priority 2: Core 1D/2D/3D Frame & Truss Solver + Benchmarks (Phase 2)
 - [ ] Implement canonical `StructuralModel` IR (Nodes, Materials, Sections, Frame/Truss Members, Releases, Offsets, Supports/Springs, Load Cases, ASCE 7 Load Combinations).

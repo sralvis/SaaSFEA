@@ -4,7 +4,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `FR-1.1` | In-browser Blazor WASM execution with `/fea/` and `/beta/fea/` subpath routing (100% client-side compute) | `SaaSFEA.Web` | Phase 1 | In Progress |
 | `FR-1.2` | Consume shared `theEngineeringZone` CSS theme tokens with zero duplicate theme stylesheets | `SaaSFEA.Web` | Phase 1 | Implemented |
-| `FR-1.3` | Strongly-typed SI internal engine with live unit system switching (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) | `SaaSFEA.Core` | Phase 1 | Planned |
+| `FR-1.3` | Strongly-typed SI internal engine with live unit system switching (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) | `SaaSFEA.Core` | Phase 1 | Implemented |
 | `FR-1.4` | Guided 10-step logical workflow rail with 2D/3D mode lock and undo/redo history | `SaaSFEA.Web` | Phase 3 | Planned |
 | `FR-1.5` | Spreadsheet-style input grid for every data type with Excel/CSV clipboard paste and inline validation | `SaaSFEA.Web` | Phase 3 | Planned |
 | `FR-1.6` | Interactive Three.js 2D/3D WebGL viewport (picking, drawing, extruded sections, deflected shapes, N/V/M/T diagrams, reactions) | `SaaSFEA.Web` | Phase 3 | Planned |
