@@ -1,0 +1,395 @@
+@page "/tools/truss"
+@page "/tools/truss-solver"
+@layout ToolsLayout
+@using System.Globalization
+@using SaaSFEA.Core.Design.Aisc360
+@using SaaSFEA.Core.Model
+@using SaaSFEA.Core.Solvers
+@using SaaSFEA.Core.Units
+@inject ModelStateService State
+@inject NavigationManager Nav
+
+<PageTitle>2D Truss Solver — SaaSFEA Tools</PageTitle>
+
+<div class="ez-tool-header">
+    <div>
+        <h1 class="ez-tool-title">2D Truss Solver &amp; Axial Force Analyzer</h1>
+        <p class="ez-tool-desc">
+            Generate Pratt, Howe, or Warren trusses—or customize nodes, supports, and members inline—solved via
+            the SaaSFEA CSR sparse direct solver with Tension/Compression color coding and AISC 360-22 checks.
+        </p>
+    </div>
+
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <select class="ez-select" title="Switch unit preset" value="@_unitPreset" @onchange="OnUnitChanged">
+            <option value="@UnitPreset.KipFt">US Customary (kip-ft)</option>
+            <option value="@UnitPreset.KnM">Metric SI (kN-m)</option>
+        </select>
+
+        <button type="button" class="ez-btn ez-btn-primary"
+                disabled="@(_output is null || !_output.IsSuccess)"
+                title="Open this 2D truss in the full SaaSFEA workbench"
+                @onclick="OpenInFullWorkbench">
+            Open in Full SaaSFEA →
+        </button>
+    </div>
+</div>
+
+<section class="ez-tool-card" style="margin-bottom:16px;">
+    <div class="ez-form-row">
+        <label class="ez-field" title="Select truss topology generator">
+            <span>Truss Preset</span>
+            <select class="ez-select" @bind="_preset">
+                <option value="@TrussPresetKind.Pratt">Pratt Truss</option>
+                <option value="@TrussPresetKind.Howe">Howe Truss</option>
+                <option value="@TrussPresetKind.Warren">Warren Truss</option>
+            </select>
+        </label>
+
+        <label class="ez-field" title="Number of truss panels along span">
+            <span>Panels</span>
+            <input type="number" min="2" max="12" class="ez-input ez-mono" @bind="_panels" />
+        </label>
+
+        <label class="ez-field" title="Total span length in active length unit">
+            <span>Span (@Units.LengthSymbol)</span>
+            <input type="number" min="1" step="1" class="ez-input ez-mono" @bind="_spanDisplay" />
+        </label>
+
+        <label class="ez-field" title="Truss depth in active length unit">
+            <span>Depth (@Units.LengthSymbol)</span>
+            <input type="number" min="0.5" step="0.5" class="ez-input ez-mono" @bind="_heightDisplay" />
+        </label>
+
+        <label class="ez-field" title="Downward top-chord panel point load">
+            <span>Panel Load (@Units.ForceSymbol)</span>
+            <input type="number" min="0" step="1" class="ez-input ez-mono" @bind="_panelLoadDisplay" />
+        </label>
+
+        <label class="ez-field" title="AISC 360-22 design method">
+            <span>Code Method</span>
+            <select class="ez-select" @bind="_designMethod" @bind:after="Solve">
+                <option value="@Aisc360DesignMethod.Lrfd">AISC 360-22 LRFD</option>
+                <option value="@Aisc360DesignMethod.Asd">AISC 360-22 ASD</option>
+            </select>
+        </label>
+
+        <div class="ez-field" style="justify-content:flex-end;">
+            <button type="button" class="ez-btn ez-btn-primary" title="Regenerate preset truss geometry and solve"
+                    @onclick="ApplyPresetAndSolve">
+                Generate &amp; Solve
+            </button>
+        </div>
+    </div>
+</section>
+
+@if (_output is not null && !_output.IsSuccess)
+{
+    <div class="ez-tool-card" style="border-color:var(--ez-danger); margin-bottom:16px;">
+        <strong style="color:var(--ez-danger);">Solver Diagnostic: @_output.ErrorMessage</strong>
+    </div>
+}
+
+@if (_output is { IsSuccess: true })
+{
+    double maxAbsForceN = _output.Members.Count > 0 ? Math.Max(1.0, _output.Members.Max(m => Math.Abs(m.AxialForce.Newtons))) : 1.0;
+
+    <div class="ez-tool-kpi-grid" style="margin-bottom:16px;">
+        <div class="ez-tool-kpi">
+            <span>Nodes / Members</span>
+            <strong class="ez-mono">@_nodes.Count / @_members.Count</strong>
+        </div>
+        <div class="ez-tool-kpi">
+            <span>Peak Tension</span>
+            <strong class="ez-mono" style="color:var(--ez-accent);">
+                @Units.Format(Force.FromNewtons(_output.Members.Where(m => m.AxialForce.Newtons > 0).Select(m => m.AxialForce.Newtons).DefaultIfEmpty(0).Max()), 2)
+            </strong>
+        </div>
+        <div class="ez-tool-kpi">
+            <span>Peak Compression</span>
+            <strong class="ez-mono" style="color:var(--ez-danger);">
+                @Units.Format(Force.FromNewtons(Math.Abs(_output.Members.Where(m => m.AxialForce.Newtons < 0).Select(m => m.AxialForce.Newtons).DefaultIfEmpty(0).Min())), 2)
+            </strong>
+        </div>
+        <div class="ez-tool-kpi">
+            <span>Max Deflection</span>
+            <strong class="ez-mono">@Units.Format(_output.MaxDisplacement, 4)</strong>
+        </div>
+        <div class="ez-tool-kpi">
+            <span>Peak AISC DCR</span>
+            @{
+                double peakDcr = _output.Members.Count > 0 ? _output.Members.Max(m => m.AiscDcr) : 0.0;
+            }
+            <strong class="ez-mono" style="color:@(peakDcr <= 1.0 ? "var(--ez-success)" : "var(--ez-danger)")">
+                @peakDcr.ToString("F3", CultureInfo.InvariantCulture)
+            </strong>
+        </div>
+    </div>
+
+    <section class="ez-tool-card" style="margin-bottom:16px;">
+        <h2 class="ez-tool-card-title">
+            <span>2D Truss Axial Force Diagram (Blue = Tension, Red = Compression)</span>
+            <label class="ez-design-check-inline">
+                <input type="checkbox" @bind="_showDeformed" />
+                <span>Show Deformed Shape</span>
+            </label>
+        </h2>
+        <div class="ez-tool-svg-box">
+            <svg viewBox="0 0 900 280" width="100%" height="280" role="img" aria-label="2D Truss axial force diagram">
+                @RenderTrussSvg(maxAbsForceN)
+            </svg>
+        </div>
+    </section>
+}
+
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap:16px;">
+    <section class="ez-tool-card">
+        <h2 class="ez-tool-card-title">
+            <span>Editable Joints &amp; Loads</span>
+            <button type="button" class="ez-btn ez-btn-xs" title="Add joint" @onclick="AddNodeRow">+ Joint</button>
+        </h2>
+        <div class="ez-table-wrap" style="max-height:300px;">
+            <table class="ez-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>X (@Units.LengthSymbol)</th>
+                        <th>Y (@Units.LengthSymbol)</th>
+                        <th>Support</th>
+                        <th>Fx (@Units.ForceSymbol)</th>
+                        <th>Fy (@Units.ForceSymbol)</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (TrussNodeRow n in _nodes)
+                    {
+                        <tr>
+                            <td><input class="ez-input ez-input-xs ez-mono" style="width:54px;" @bind="n.Id" @bind:after="Solve" /></td>
+                            <td><input type="number" step="any" class="ez-input ez-input-xs ez-mono" style="width:72px;" @bind="n.X" @bind:after="Solve" /></td>
+                            <td><input type="number" step="any" class="ez-input ez-input-xs ez-mono" style="width:72px;" @bind="n.Y" @bind:after="Solve" /></td>
+                            <td>
+                                <select class="ez-select ez-input-xs" @bind="n.Support" @bind:after="Solve">
+                                    <option value="None">None</option>
+                                    <option value="Pinned">Pinned</option>
+                                    <option value="RollerY">Roller Y</option>
+                                    <option value="RollerX">Roller X</option>
+                                </select>
+                            </td>
+                            <td><input type="number" step="any" class="ez-input ez-input-xs ez-mono" style="width:68px;" @bind="n.LoadFx" @bind:after="Solve" /></td>
+                            <td><input type="number" step="any" class="ez-input ez-input-xs ez-mono" style="width:68px;" @bind="n.LoadFy" @bind:after="Solve" /></td>
+                            <td><button type="button" class="ez-btn ez-btn-xs" @onclick="() => RemoveNodeRow(n)">✕</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="ez-tool-card">
+        <h2 class="ez-tool-card-title">
+            <span>Member Axial Forces &amp; Unity Checks</span>
+            <button type="button" class="ez-btn ez-btn-xs" title="Add member" @onclick="AddMemberRow">+ Member</button>
+        </h2>
+        <div class="ez-table-wrap" style="max-height:300px;">
+            <table class="ez-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Start → End</th>
+                        <th>Section</th>
+                        <th>Axial N (@Units.ForceSymbol)</th>
+                        <th>State</th>
+                        <th>AISC DCR</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (TrussMemberRow m in _members)
+                    {
+                        TrussMemberOutput? res = _output?.Members.FirstOrDefault(x => x.MemberId == m.Id);
+                        <tr>
+                            <td class="ez-mono"><strong>@m.Id</strong></td>
+                            <td class="ez-mono">@m.StartNodeId → @m.EndNodeId</td>
+                            <td><input class="ez-input ez-input-xs ez-mono" style="width:104px;" @bind="m.SectionName" @bind:after="Solve" /></td>
+                            <td class="ez-mono">
+                                @(res is not null ? Units.ToDisplay(res.AxialForce).ToString("F2", CultureInfo.InvariantCulture) : "—")
+                            </td>
+                            <td>
+                                @if (res is not null)
+                                {
+                                    <span class="ez-badge @(res.ForceState == "Tension" ? "ez-badge-accent" : res.ForceState == "Compression" ? "ez-badge-danger" : "")">
+                                        @res.ForceState
+                                    </span>
+                                }
+                            </td>
+                            <td class="ez-mono">
+                                @if (res is not null)
+                                {
+                                    <span class="ez-badge @(res.IsPassing ? "ez-badge-success" : "ez-badge-danger")">
+                                        @res.AiscDcr.ToString("F3", CultureInfo.InvariantCulture)
+                                    </span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+@code {
+    private UnitPreset _unitPreset = UnitPreset.KipFt;
+    private TrussPresetKind _preset = TrussPresetKind.Pratt;
+    private int _panels = 6;
+    private double _spanDisplay = 48.0;
+    private double _heightDisplay = 8.0;
+    private double _panelLoadDisplay = 10.0;
+    private Aisc360DesignMethod _designMethod = Aisc360DesignMethod.Lrfd;
+    private bool _showDeformed = true;
+
+    private List<TrussNodeRow> _nodes = [];
+    private List<TrussMemberRow> _members = [];
+    private TrussSolverOutput? _output;
+
+    private UnitSystem Units => UnitSystem.FromPreset(_unitPreset);
+
+    protected override void OnInitialized() => ApplyPresetAndSolve();
+
+    private void OnUnitChanged(ChangeEventArgs e)
+    {
+        if (e.Value is string raw && Enum.TryParse<UnitPreset>(raw, out UnitPreset next))
+        {
+            UnitSystem prev = Units;
+            UnitSystem nextU = UnitSystem.FromPreset(next);
+            _spanDisplay = Math.Round(nextU.ToDisplay(prev.LengthFromDisplay(_spanDisplay)), 2);
+            _heightDisplay = Math.Round(nextU.ToDisplay(prev.LengthFromDisplay(_heightDisplay)), 2);
+            _panelLoadDisplay = Math.Round(nextU.ToDisplay(prev.ForceFromDisplay(_panelLoadDisplay)), 2);
+            foreach (TrussNodeRow n in _nodes)
+            {
+                n.X = Math.Round(nextU.ToDisplay(prev.LengthFromDisplay(n.X)), 3);
+                n.Y = Math.Round(nextU.ToDisplay(prev.LengthFromDisplay(n.Y)), 3);
+                n.LoadFx = Math.Round(nextU.ToDisplay(prev.ForceFromDisplay(n.LoadFx)), 3);
+                n.LoadFy = Math.Round(nextU.ToDisplay(prev.ForceFromDisplay(n.LoadFy)), 3);
+            }
+
+            _unitPreset = next;
+            Solve();
+        }
+    }
+
+    private void ApplyPresetAndSolve()
+    {
+        (_nodes, _members) = TrussCalculatorService.CreatePreset(
+            _preset,
+            _panels,
+            _spanDisplay,
+            _heightDisplay,
+            _panelLoadDisplay);
+        Solve();
+    }
+
+    private void Solve()
+    {
+        _output = TrussCalculatorService.Solve(_nodes, _members, Units, "ASTM A992", _designMethod);
+    }
+
+    private void AddNodeRow()
+    {
+        _nodes.Add(new TrussNodeRow { Id = $"N{_nodes.Count + 1}", X = _spanDisplay * 0.5, Y = _heightDisplay });
+        Solve();
+    }
+
+    private void RemoveNodeRow(TrussNodeRow row)
+    {
+        _nodes.Remove(row);
+        Solve();
+    }
+
+    private void AddMemberRow()
+    {
+        if (_nodes.Count < 2) return;
+        _members.Add(new TrussMemberRow
+        {
+            Id = $"M{_members.Count + 1}",
+            StartNodeId = _nodes[0].Id,
+            EndNodeId = _nodes[^1].Id,
+        });
+        Solve();
+    }
+
+    private void OpenInFullWorkbench()
+    {
+        if (_output is not { IsSuccess: true }) return;
+        StructuralModel model = _output.Model.WithGeneratedAsce722Combinations(includeLrfd: true, includeAsd: true);
+        State.LoadModel(model, AnalysisDimension.PlaneXY2D, WorkflowStepId.LoadsAndCombos);
+        Nav.NavigateTo("");
+    }
+
+    private RenderFragment RenderTrussSvg(double maxAbsForceN) => builder =>
+    {
+        if (_output is null || !_output.IsSuccess || _output.Model.Nodes.Count == 0) return;
+
+        double minX = _output.Model.Nodes.Values.Min(n => n.X.Meters);
+        double maxX = _output.Model.Nodes.Values.Max(n => n.X.Meters);
+        double minY = _output.Model.Nodes.Values.Min(n => n.Y.Meters);
+        double maxY = _output.Model.Nodes.Values.Max(n => n.Y.Meters);
+        double spanX = Math.Max(1.0, maxX - minX);
+        double spanY = Math.Max(1.0, maxY - minY);
+        double scale = Math.Min(780.0 / spanX, 180.0 / spanY);
+        double ox = 60.0 + (780.0 - (spanX * scale)) * 0.5;
+        double oy = 230.0 - (180.0 - (spanY * scale)) * 0.5;
+
+        double ToSvgX(double m) => ox + ((m - minX) * scale);
+        double ToSvgY(double m) => oy - ((m - minY) * scale);
+
+        double maxDisp = Math.Max(1e-9, _output.MaxDisplacement.Meters);
+        double dispScale = _output.MaxDisplacement.Meters > 1e-9 ? (0.10 * spanY) / maxDisp : 0.0;
+
+        var sb = new System.Text.StringBuilder();
+
+        if (_showDeformed && _output.Result is not null)
+        {
+            foreach (TrussMemberOutput m in _output.Members)
+            {
+                if (!_output.Model.Nodes.TryGetValue(m.StartNodeId, out StructuralNode? n1) ||
+                    !_output.Model.Nodes.TryGetValue(m.EndNodeId, out StructuralNode? n2)) continue;
+                _output.Result.Displacements.TryGetValue(n1.Id, out NodalDisplacement? d1);
+                _output.Result.Displacements.TryGetValue(n2.Id, out NodalDisplacement? d2);
+
+                double x1 = ToSvgX(n1.X.Meters + ((d1?.Dx.Meters ?? 0.0) * dispScale));
+                double y1 = ToSvgY(n1.Y.Meters + ((d1?.Dy.Meters ?? 0.0) * dispScale));
+                double x2 = ToSvgX(n2.X.Meters + ((d2?.Dx.Meters ?? 0.0) * dispScale));
+                double y2 = ToSvgY(n2.Y.Meters + ((d2?.Dy.Meters ?? 0.0) * dispScale));
+                sb.Append(CultureInfo.InvariantCulture,
+                    $"<line x1=\"{x1:F1}\" y1=\"{y1:F1}\" x2=\"{x2:F1}\" y2=\"{y2:F1}\" stroke=\"#f59e0b\" stroke-width=\"1.5\" stroke-dasharray=\"4 3\" opacity=\"0.75\" />");
+            }
+        }
+
+        foreach (TrussMemberOutput m in _output.Members)
+        {
+            if (!_output.Model.Nodes.TryGetValue(m.StartNodeId, out StructuralNode? n1) ||
+                !_output.Model.Nodes.TryGetValue(m.EndNodeId, out StructuralNode? n2)) continue;
+            double x1 = ToSvgX(n1.X.Meters);
+            double y1 = ToSvgY(n1.Y.Meters);
+            double x2 = ToSvgX(n2.X.Meters);
+            double y2 = ToSvgY(n2.Y.Meters);
+
+            double f = m.AxialForce.Newtons;
+            string stroke = f > 1.0 ? "#38bdf8" : (f < -1.0 ? "#ef4444" : "#64748b");
+            double width = 2.0 + (3.2 * (Math.Abs(f) / maxAbsForceN));
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<line x1=\"{x1:F1}\" y1=\"{y1:F1}\" x2=\"{x2:F1}\" y2=\"{y2:F1}\" stroke=\"{stroke}\" stroke-width=\"{width:F1}\" stroke-linecap=\"round\" />");
+        }
+
+        foreach (StructuralNode n in _output.Model.Nodes.Values)
+        {
+            double x = ToSvgX(n.X.Meters);
+            double y = ToSvgY(n.Y.Meters);
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<circle cx=\"{x:F1}\" cy=\"{y:F1}\" r=\"3.8\" fill=\"#f8fafc\" stroke=\"#0f172a\" stroke-width=\"1.2\" />");
+        }
+
+        builder.AddMarkupContent(0, sb.ToString());
+    };
+}

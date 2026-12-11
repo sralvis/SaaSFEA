@@ -50,3 +50,17 @@ export function unregisterKeyboardShortcuts() {
         keyHandler = null;
     }
 }
+
+export function printReport() {
+    if (typeof window !== "undefined" && typeof window.print === "function") {
+        window.print();
+    }
+}
+
+export async function copyPlainText(text) {
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text ?? "");
+        return true;
+    }
+    return false;
+}

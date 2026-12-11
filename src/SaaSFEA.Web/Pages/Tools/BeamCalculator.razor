@@ -1,0 +1,395 @@
+@page "/tools/beam"
+@page "/tools/beam-calculator"
+@layout ToolsLayout
+@using System.Globalization
+@using System.Text
+@using SaaSFEA.Core.Design.Aisc360
+@using SaaSFEA.Core.Model
+@using SaaSFEA.Core.Solvers
+@using SaaSFEA.Core.Units
+@using SaaSFEA.IO.Catalogs
+@inject ModelStateService State
+@inject NavigationManager Nav
+
+<PageTitle>2D Beam Calculator — SaaSFEA Tools</PageTitle>
+
+<div class="ez-tool-header">
+    <div>
+        <h1 class="ez-tool-title">2D Beam Calculator &amp; AISC 360-22 Checker</h1>
+        <p class="ez-tool-desc">
+            Euler-Bernoulli / Timoshenko finite element beam solver with interactive Shear (V), Moment (M),
+            Deflection (δ) plots, and ANSI/AISC 360-22 code unity check trace.
+        </p>
+    </div>
+
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <select class="ez-select" title="Switch display/input unit system"
+                value="@_unitPreset" @onchange="OnUnitPresetChanged">
+            <option value="@UnitPreset.KipFt">US Customary (kip-ft)</option>
+            <option value="@UnitPreset.KipIn">US Customary (kip-in)</option>
+            <option value="@UnitPreset.KnM">Metric SI (kN-m)</option>
+            <option value="@UnitPreset.NMm">Metric SI (N-mm)</option>
+        </select>
+
+        <button type="button" class="ez-btn ez-btn-primary"
+                title="Transfer this beam model into the full SaaSFEA 3D/2D workbench"
+                @onclick="OpenInFullWorkbench">
+            Open in Full SaaSFEA →
+        </button>
+    </div>
+</div>
+
+<div class="ez-tool-grid-2">
+    <section class="ez-tool-card" aria-label="Beam input parameters">
+        <h2 class="ez-tool-card-title">Beam Geometry, Supports &amp; Loads</h2>
+
+        <label class="ez-field" title="Boundary support arrangement">
+            <span>Support Condition</span>
+            <select class="ez-select" @bind="_supportCondition" @bind:after="Solve">
+                <option value="@BeamSupportCondition.SimplySupported">Simply Supported (Pin – Roller)</option>
+                <option value="@BeamSupportCondition.CantileverLeftFixed">Cantilever (Fixed Left – Free Right)</option>
+                <option value="@BeamSupportCondition.FixedFixed">Fixed – Fixed</option>
+                <option value="@BeamSupportCondition.FixedRoller">Propped Cantilever (Fixed – Roller)</option>
+                <option value="@BeamSupportCondition.ContinuousMultiSpan">Continuous Multi-Span</option>
+            </select>
+        </label>
+
+        @if (_supportCondition == BeamSupportCondition.ContinuousMultiSpan)
+        {
+            <label class="ez-field" title="Number of equal continuous spans (2 to 4)">
+                <span>Number of Spans</span>
+                <input type="number" min="2" max="4" class="ez-input ez-mono"
+                       @bind="_spanCount" @bind:after="Solve" />
+            </label>
+        }
+
+        <label class="ez-field" title="Length of each span in active length units">
+            <span>Span Length L (@Units.LengthSymbol)</span>
+            <input type="number" step="0.5" min="0.5" class="ez-input ez-mono"
+                   @bind="_spanLenDisplay" @bind:after="Solve" />
+        </label>
+
+        <label class="ez-field" title="Search and select an AISC wide-flange or structural shape">
+            <span>Section (AISC Search)</span>
+            <input type="text" class="ez-input ez-mono" placeholder="Filter e.g. W18X50, W21..."
+                   @bind="_sectionQuery" @bind:event="oninput" />
+            <select class="ez-select ez-mono" style="margin-top:4px;"
+                    value="@_sectionName" @onchange="OnSectionSelected">
+                @foreach (ShapeMatchResult match in MatchingSections)
+                {
+                    <option value="@match.Shape.Name">@match.Shape.Name (@match.Shape.Catalog)</option>
+                }
+            </select>
+        </label>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <label class="ez-field" title="Steel material specification">
+                <span>Steel Grade</span>
+                <select class="ez-select" @bind="_steelGrade" @bind:after="Solve">
+                    <option value="ASTM A992">ASTM A992 (50 ksi)</option>
+                    <option value="ASTM A36">ASTM A36 (36 ksi)</option>
+                </select>
+            </label>
+
+            <label class="ez-field" title="AISC 360-22 design method">
+                <span>Design Method</span>
+                <select class="ez-select" @bind="_designMethod" @bind:after="Solve">
+                    <option value="@Aisc360DesignMethod.Lrfd">LRFD</option>
+                    <option value="@Aisc360DesignMethod.Asd">ASD</option>
+                </select>
+            </label>
+        </div>
+
+        <label class="ez-field" title="Uniform downward distributed load across all spans">
+            <span>Uniform Load w (@Units.DistributedLoadSymbol)</span>
+            <input type="number" step="0.1" min="0" class="ez-input ez-mono"
+                   @bind="_udlDisplay" @bind:after="Solve" />
+        </label>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <label class="ez-field" title="Concentrated downward point load on Span 1">
+                <span>Point Load P (@Units.ForceSymbol)</span>
+                <input type="number" step="0.5" min="0" class="ez-input ez-mono"
+                       @bind="_pointLoadDisplay" @bind:after="Solve" />
+            </label>
+
+            <label class="ez-field" title="Relative position a/L along Span 1 (0.05 to 0.95)">
+                <span>Position a / L</span>
+                <input type="number" step="0.05" min="0.05" max="0.95" class="ez-input ez-mono"
+                       @bind="_pointRelPos" @bind:after="Solve" />
+            </label>
+        </div>
+
+        <label class="ez-design-check-inline" title="Include member self-weight from section area and steel density">
+            <input type="checkbox" @bind="_includeSelfWeight" @bind:after="Solve" />
+            <span>Include Beam Self-Weight</span>
+        </label>
+
+        <label class="ez-design-check-inline" title="Assume compression flange is continuously braced laterally (Lb = 0)">
+            <input type="checkbox" @bind="_bracedFlange" @bind:after="Solve" />
+            <span>Continuously Braced Top Flange (Lb = 0)</span>
+        </label>
+    </section>
+
+    @if (_output is not null)
+    {
+        <div style="display:flex; flex-direction:column; gap:14px;">
+            <div class="ez-tool-kpi-grid">
+                <div class="ez-tool-kpi">
+                    <span>Max |Shear V|</span>
+                    <strong class="ez-mono">@Units.Format(_output.MaxAbsShear, 2)</strong>
+                </div>
+                <div class="ez-tool-kpi">
+                    <span>Max |Moment M|</span>
+                    <strong class="ez-mono">@Units.Format(_output.MaxAbsMoment, 2)</strong>
+                </div>
+                <div class="ez-tool-kpi">
+                    <span>Max |Deflection δ|</span>
+                    <strong class="ez-mono">@Units.Format(_output.MaxAbsDeflection, 4)</strong>
+                </div>
+                <div class="ez-tool-kpi">
+                    <span>Span / Deflection</span>
+                    <strong class="ez-mono">
+                        @(double.IsFinite(_output.DeflectionRatioLOverDelta)
+                            ? $"L / {_output.DeflectionRatioLOverDelta:F0}"
+                            : "∞")
+                    </strong>
+                </div>
+                <div class="ez-tool-kpi">
+                    <span>AISC 360-22 DCR (@_designMethod)</span>
+                    <strong class="ez-mono" style="color:@(_output.GoverningDesign.IsPassing ? "var(--ez-success)" : "var(--ez-danger)")">
+                        @_output.GoverningDesign.GoverningDcr.ToString("F3", CultureInfo.InvariantCulture)
+                        (@(_output.GoverningDesign.IsPassing ? "PASS" : "FAIL"))
+                    </strong>
+                </div>
+            </div>
+
+            <section class="ez-tool-card">
+                <h2 class="ez-tool-card-title">
+                    <span>Shear Force Diagram V(x)</span>
+                    <span class="ez-badge ez-mono">@Units.ForceSymbol</span>
+                </h2>
+                <div class="ez-tool-svg-box">
+                    <svg viewBox="0 0 760 140" width="100%" height="140" role="img" aria-label="Shear force diagram">
+                        <line x1="30" y1="70" x2="730" y2="70" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" />
+                        <polygon points="@BuildAreaPoints(s => -s.ShearN, 70, 50)" fill="rgba(56,189,248,0.22)" />
+                        <polyline points="@BuildLinePoints(s => -s.ShearN, 70, 50)" fill="none" stroke="#38bdf8" stroke-width="2.2" />
+                        @((MarkupString)BuildSupportMarkersSvg(70))
+                    </svg>
+                </div>
+
+                <h2 class="ez-tool-card-title">
+                    <span>Bending Moment Diagram M(x)</span>
+                    <span class="ez-badge ez-mono">@Units.MomentSymbol</span>
+                </h2>
+                <div class="ez-tool-svg-box">
+                    <svg viewBox="0 0 760 140" width="100%" height="140" role="img" aria-label="Bending moment diagram">
+                        <line x1="30" y1="70" x2="730" y2="70" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" />
+                        <polygon points="@BuildAreaPoints(s => s.MomentNm, 70, 50)" fill="rgba(34,197,94,0.20)" />
+                        <polyline points="@BuildLinePoints(s => s.MomentNm, 70, 50)" fill="none" stroke="#22c55e" stroke-width="2.2" />
+                        @((MarkupString)BuildSupportMarkersSvg(70))
+                    </svg>
+                </div>
+
+                <h2 class="ez-tool-card-title">
+                    <span>Deflected Shape δ(x)</span>
+                    <span class="ez-badge ez-mono">@Units.LengthSymbol</span>
+                </h2>
+                <div class="ez-tool-svg-box">
+                    <svg viewBox="0 0 760 120" width="100%" height="120" role="img" aria-label="Deflected beam curve">
+                        <line x1="30" y1="40" x2="730" y2="40" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" />
+                        <polyline points="@BuildLinePoints(s => -s.DeflectionM, 40, 55)" fill="none" stroke="#f59e0b" stroke-width="2.4" />
+                        @((MarkupString)BuildSupportMarkersSvg(40))
+                    </svg>
+                </div>
+            </section>
+
+            <section class="ez-tool-card">
+                <h2 class="ez-tool-card-title">Support Reactions &amp; AISC 360-22 Governing Check</h2>
+                <div class="ez-table-wrap">
+                    <table class="ez-table">
+                        <thead>
+                            <tr>
+                                <th>Node</th>
+                                <th>R_x (@Units.ForceSymbol)</th>
+                                <th>R_y (@Units.ForceSymbol)</th>
+                                <th>M_z (@Units.MomentSymbol)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (SupportReaction r in _output.Reactions)
+                            {
+                                <tr>
+                                    <td class="ez-mono"><strong>@r.NodeId</strong></td>
+                                    <td class="ez-mono">@Units.ToDisplay(r.Fx).ToString("F2", CultureInfo.InvariantCulture)</td>
+                                    <td class="ez-mono">@Units.ToDisplay(r.Fy).ToString("F2", CultureInfo.InvariantCulture)</td>
+                                    <td class="ez-mono">@Units.ToDisplay(r.Mz).ToString("F2", CultureInfo.InvariantCulture)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div style="font-size:12px; color:var(--ez-text-secondary);">
+                    Governing Limit State: <strong style="color:var(--ez-text-primary);">@_output.GoverningDesign.GoverningLimitState</strong>
+                </div>
+
+                <details>
+                    <summary style="cursor:pointer; color:var(--ez-accent); font-weight:600; font-size:12px;">
+                        Show AISC 360-22 Calculation Trace (@_output.GoverningDesign.FullTrace.Steps.Count steps)
+                    </summary>
+                    <div class="ez-table-wrap" style="margin-top:8px;">
+                        <table class="ez-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Reference</th>
+                                    <th>Step</th>
+                                    <th>Formula &amp; Substitution</th>
+                                    <th>Result</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = 0; i < _output.GoverningDesign.FullTrace.Steps.Count; i++)
+                                {
+                                    CalculationTraceStep st = _output.GoverningDesign.FullTrace.Steps[i];
+                                    <tr>
+                                        <td class="ez-mono">@(i + 1)</td>
+                                        <td class="ez-mono">@st.SectionReference</td>
+                                        <td>@st.Title</td>
+                                        <td class="ez-mono">@st.Formula<br /><span style="color:var(--ez-text-secondary)">@st.Substitution</span></td>
+                                        <td class="ez-mono"><strong>@st.Result</strong></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private UnitPreset _unitPreset = UnitPreset.KipFt;
+    private BeamSupportCondition _supportCondition = BeamSupportCondition.SimplySupported;
+    private int _spanCount = 2;
+    private double _spanLenDisplay = 24.0;
+    private double _udlDisplay = 2.0;
+    private double _pointLoadDisplay = 10.0;
+    private double _pointRelPos = 0.5;
+    private bool _includeSelfWeight = true;
+    private bool _bracedFlange = true;
+    private string _sectionQuery = "";
+    private string _sectionName = "W18X50";
+    private string _steelGrade = "ASTM A992";
+    private Aisc360DesignMethod _designMethod = Aisc360DesignMethod.Lrfd;
+    private BeamCalculatorOutput? _output;
+
+    private UnitSystem Units => UnitSystem.FromPreset(_unitPreset);
+
+    private IReadOnlyList<ShapeMatchResult> MatchingSections =>
+        ShapeCatalogService.Default.SearchShapes(
+            string.IsNullOrWhiteSpace(_sectionQuery) ? null : _sectionQuery,
+            maxResults: 30,
+            catalogFilter: "AISC_16",
+            shapeTypeFilter: CrossSectionShapeType.IShape);
+
+    protected override void OnInitialized() => Solve();
+
+    private void OnUnitPresetChanged(ChangeEventArgs e)
+    {
+        if (e.Value is string raw && Enum.TryParse<UnitPreset>(raw, out UnitPreset next))
+        {
+            UnitSystem prevUnits = Units;
+            UnitSystem nextUnits = UnitSystem.FromPreset(next);
+            _spanLenDisplay = Math.Round(nextUnits.ToDisplay(prevUnits.LengthFromDisplay(_spanLenDisplay)), 3);
+            _udlDisplay = Math.Round(nextUnits.ToDisplay(prevUnits.DistributedLoadFromDisplay(_udlDisplay)), 3);
+            _pointLoadDisplay = Math.Round(nextUnits.ToDisplay(prevUnits.ForceFromDisplay(_pointLoadDisplay)), 3);
+            _unitPreset = next;
+            Solve();
+        }
+    }
+
+    private void OnSectionSelected(ChangeEventArgs e)
+    {
+        string? name = e.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            _sectionName = name;
+            Solve();
+        }
+    }
+
+    private void Solve()
+    {
+        double len = double.IsFinite(_spanLenDisplay) && _spanLenDisplay > 0.1 ? _spanLenDisplay : 10.0;
+        double udl = double.IsFinite(_udlDisplay) && _udlDisplay >= 0.0 ? _udlDisplay : 0.0;
+        double pt = double.IsFinite(_pointLoadDisplay) && _pointLoadDisplay >= 0.0 ? _pointLoadDisplay : 0.0;
+
+        var input = new BeamCalculatorInput
+        {
+            SupportCondition = _supportCondition,
+            SpanCount = Math.Clamp(_spanCount, 2, 4),
+            SpanLength = Units.LengthFromDisplay(len),
+            UniformLoad = Units.DistributedLoadFromDisplay(udl),
+            PointLoad = Units.ForceFromDisplay(pt),
+            PointLoadRelativePosition = Math.Clamp(_pointRelPos, 0.05, 0.95),
+            IncludeSelfWeight = _includeSelfWeight,
+            SectionName = _sectionName,
+            SteelGrade = _steelGrade,
+            DesignMethod = _designMethod,
+            ContinuouslyBracedFlange = _bracedFlange,
+        };
+
+        _output = BeamCalculatorService.Solve(input, _unitPreset);
+    }
+
+    private void OpenInFullWorkbench()
+    {
+        if (_output is null) return;
+        StructuralModel model = _output.Model.WithGeneratedAsce722Combinations(includeLrfd: true, includeAsd: true);
+        State.LoadModel(model, AnalysisDimension.PlaneXY2D, WorkflowStepId.LoadsAndCombos);
+        Nav.NavigateTo("");
+    }
+
+    private string BuildLinePoints(Func<BeamDiagramStation, double> selector, double baselineY, double halfHeight)
+    {
+        if (_output is null || _output.Stations.Count == 0) return string.Empty;
+        double totalM = Math.Max(1e-6, _output.TotalLength.Meters);
+        double maxAbs = _output.Stations.Max(s => Math.Abs(selector(s)));
+        double scale = maxAbs > 1e-12 ? halfHeight / maxAbs : 0.0;
+
+        var sb = new StringBuilder();
+        foreach (BeamDiagramStation st in _output.Stations)
+        {
+            double px = 30.0 + (700.0 * (st.GlobalXFeetOrMeters / totalM));
+            double py = baselineY - (selector(st) * scale);
+            sb.Append(CultureInfo.InvariantCulture, $"{px:F1},{py:F1} ");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private string BuildAreaPoints(Func<BeamDiagramStation, double> selector, double baselineY, double halfHeight)
+    {
+        string line = BuildLinePoints(selector, baselineY, halfHeight);
+        if (string.IsNullOrEmpty(line)) return string.Empty;
+        return string.Create(CultureInfo.InvariantCulture, $"30,{baselineY:F1} {line} 730,{baselineY:F1}");
+    }
+
+    private string BuildSupportMarkersSvg(double baselineY)
+    {
+        if (_output is null) return string.Empty;
+        double totalM = Math.Max(1e-6, _output.TotalLength.Meters);
+        var sb = new StringBuilder();
+        foreach (NodalSupport sup in _output.Model.Supports.Values)
+        {
+            if (!_output.Model.Nodes.TryGetValue(sup.NodeId, out StructuralNode? n)) continue;
+            double x = 30.0 + (700.0 * (n.X.Meters / totalM));
+            sb.Append(CultureInfo.InvariantCulture, $"<polygon points=\"{x:F1},{baselineY:F1} {x - 6:F1},{baselineY + 11:F1} {x + 6:F1},{baselineY + 11:F1}\" fill=\"#ef4444\" />");
+        }
+
+        return sb.ToString();
+    }
+}

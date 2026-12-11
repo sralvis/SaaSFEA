@@ -37,5 +37,5 @@
 ## Priority 6: Structural Design Codes, Calc Reports & `/tools/` Widgets (Phase 6)
 - [x] Implement ANSI/AISC 360-22 (LRFD & ASD) steel design checks (Ch. B, D–H) with structured step-by-step calculation traces, verified against published AISC v16.0 Design Examples and RISA-3D Prob 5 within <= 0.5% tolerance.
 - [x] Implement ACI 318-19 concrete (beam flexure/shear & column P-M interaction), AWC NDS wood (CD, CM, Ct, CL, CF, CP, Cr & combined bending/axial), and AISI S100 cold-formed steel basic strength checks with structured calculation traces, verified against RISA-3D Prob 10 & Prob 14, ACI SP-17, and AWC NDS worked examples.
-- [ ] Add 3D DCR/Unity Check coloring, governing load case tables, and printable/PDF calc reports with blank Author/Checker blocks.
-- [ ] Extract standalone `/tools/` mini-calculators (2D Beam, Section Lookup, 2D Truss) for `theEngineeringZone`.
+- [x] Add 3D DCR/Unity Check coloring, governing load case tables, and printable/PDF calc reports with blank Author/Checker blocks.
+- [x] Extract standalone `/tools/` mini-calculators (2D Beam, Section Lookup, 2D Truss) for `theEngineeringZone`.

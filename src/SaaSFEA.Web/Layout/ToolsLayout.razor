@@ -1,0 +1,44 @@
+@inherits LayoutComponentBase
+
+<div class="ez-tools-shell">
+    <header class="ez-tools-header">
+        <div class="ez-tools-brand">
+            <a href="" class="ez-tools-logo" title="Return to full SaaSFEA 2D/3D workbench">
+                <span class="ez-brand-mark">FEA</span>
+                <span class="ez-brand-name">SaaSFEA</span>
+            </a>
+            <span class="ez-tools-sep">/</span>
+            <span class="ez-tools-subtitle">Engineering Tools</span>
+        </div>
+
+        <nav class="ez-tools-nav" aria-label="Standalone structural engineering calculators">
+            <NavLink href="tools" Match="NavLinkMatch.All" class="ez-tools-nav-link" title="Engineering Tools Hub">
+                All Tools
+            </NavLink>
+            <NavLink href="tools/beam" class="ez-tools-nav-link" title="Standalone 2D Beam Calculator with V/M/deflection diagrams and AISC 360-22 checks">
+                2D Beam Calculator
+            </NavLink>
+            <NavLink href="tools/section-lookup" class="ez-tools-nav-link" title="AISC v16.0, CISC/EN & NDS Section Property Lookup">
+                Section Lookup
+            </NavLink>
+            <NavLink href="tools/truss" class="ez-tools-nav-link" title="Standalone 2D Truss Solver with tension/compression axial force diagram">
+                2D Truss Solver
+            </NavLink>
+        </nav>
+
+        <div class="ez-tools-actions">
+            <a href="" class="ez-btn ez-btn-primary" title="Launch the full 2D/3D SaaSFEA finite element workbench">
+                Open Full SaaSFEA →
+            </a>
+        </div>
+    </header>
+
+    <main class="ez-tools-main">
+        @Body
+    </main>
+
+    <footer class="ez-tools-footer">
+        <span>100% Client-Side .NET 10 WebAssembly Structural Solver · The Engineering Zone</span>
+        <span>Zero server compute · Checked By: _______________</span>
+    </footer>
+</div>

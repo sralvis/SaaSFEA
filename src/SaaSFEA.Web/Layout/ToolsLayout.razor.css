@@ -1,0 +1,108 @@
+.ez-tools-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    background-color: var(--ez-bg-primary);
+    color: var(--ez-text-primary);
+}
+
+.ez-tools-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    min-height: 48px;
+    padding: 8px 20px;
+    background-color: var(--ez-bg-secondary);
+    border-bottom: 1px solid var(--ez-border);
+}
+
+.ez-tools-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ez-tools-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    color: var(--ez-text-primary);
+    font-weight: 700;
+}
+
+.ez-tools-sep {
+    color: var(--ez-border);
+}
+
+.ez-tools-subtitle {
+    color: var(--ez-text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.ez-tools-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.ez-tools-nav-link {
+    padding: 5px 10px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    color: var(--ez-text-secondary);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 500;
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.ez-tools-nav-link:hover {
+    color: var(--ez-text-primary);
+    background-color: var(--ez-bg-elevated);
+}
+
+.ez-tools-nav-link.active {
+    color: var(--ez-accent);
+    background-color: rgba(56, 189, 248, 0.12);
+    border-color: var(--ez-accent);
+}
+
+.ez-tools-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ez-tools-actions a {
+    text-decoration: none;
+}
+
+.ez-tools-main {
+    flex: 1 0 auto;
+    width: 100%;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+.ez-tools-footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--ez-border);
+    background-color: var(--ez-bg-secondary);
+    color: var(--ez-text-secondary);
+    font-size: 11px;
+}

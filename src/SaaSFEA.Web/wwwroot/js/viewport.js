@@ -130,7 +130,41 @@ function unpackBufferViews(meta, packedBytes) {
         modeSegmentDelta: slice(b.modeSegmentDelta),
         modeShellBase: slice(b.modeShellBase),
         modeShellDelta: slice(b.modeShellDelta),
+        memberDcr: slice(b.memberDcr),
     };
+}
+
+function sampleDcrColor(dcr) {
+    if (dcr === null || dcr === undefined || Number.isNaN(dcr) || dcr < 0) {
+        return new THREE.Color(0x64748b);
+    }
+    if (dcr > 1.0) {
+        return new THREE.Color(0xef4444);
+    }
+    const c = new THREE.Color();
+    if (dcr <= 0.5) {
+        const u = dcr / 0.5;
+        c.setRGB(
+            0.063 * (1 - u) + 0.133 * u,
+            0.725 * (1 - u) + 0.773 * u,
+            0.506 * (1 - u) + 0.369 * u
+        );
+    } else if (dcr <= 0.8) {
+        const u = (dcr - 0.5) / 0.3;
+        c.setRGB(
+            0.133 * (1 - u) + 0.918 * u,
+            0.773 * (1 - u) + 0.702 * u,
+            0.369 * (1 - u) + 0.031 * u
+        );
+    } else {
+        const u = (dcr - 0.8) / 0.2;
+        c.setRGB(
+            0.918 * (1 - u) + 0.976 * u,
+            0.702 * (1 - u) + 0.451 * u,
+            0.031 * (1 - u) + 0.086 * u
+        );
+    }
+    return c;
 }
 
 function sampleHeatmapColor(tNorm, outColor) {
@@ -484,6 +518,8 @@ function rebuildSceneMeshes(state) {
     const memberTypes = payload.memberTypes || [];
     const memberSectionIndices = payload.memberSectionIndices || [];
     const frames = views.memberFrames;
+    const memberDcr = views.memberDcr || new Float32Array(0);
+    const hasDcrOverlay = !!payload.showDesignDcrOverlay && memberDcr.length === memberIds.length;
     const memberLabelStride = memberIds.length > 56 ? Math.ceil(memberIds.length / 48) : 1;
 
     for (let i = 0; i < memberIds.length; i++) {
@@ -497,7 +533,10 @@ function rebuildSceneMeshes(state) {
         const jy = frames[o + 4];
         const jz = frames[o + 5];
 
-        const baseColor = isTruss ? theme.success : theme.accent;
+        const dcrVal = hasDcrOverlay ? memberDcr[i] : -1;
+        const baseColor = hasDcrOverlay
+            ? sampleDcrColor(dcrVal)
+            : (isTruss ? theme.success : theme.accent);
 
         // Crisp centerline
         const lineGeom = new THREE.BufferGeometry();
@@ -549,7 +588,14 @@ function rebuildSceneMeshes(state) {
             const mx = (ix + jx) * 0.5;
             const my = (iy + jy) * 0.5;
             const mz = (iz + jz) * 0.5;
-            const lbl = createTextSprite(id, theme.css.textSecondary, theme.css.bgPrimary, theme.css.border, nodeRadius * 2.8);
+            const labelText = (hasDcrOverlay && dcrVal >= 0)
+                ? `${id}: ${dcrVal >= 99.9 ? ">99" : dcrVal.toFixed(2)}`
+                : id;
+            const labelFg = (hasDcrOverlay && dcrVal > 1.0)
+                ? theme.css.danger
+                : (hasDcrOverlay && dcrVal >= 0 ? theme.css.textPrimary : theme.css.textSecondary);
+            const labelBorder = (hasDcrOverlay && dcrVal > 1.0) ? theme.css.danger : theme.css.border;
+            const lbl = createTextSprite(labelText, labelFg, theme.css.bgPrimary, labelBorder, nodeRadius * 2.8);
             if (lbl) {
                 lbl.position.set(mx, my + nodeRadius * 1.5, mz);
                 state.labelGroup.add(lbl);

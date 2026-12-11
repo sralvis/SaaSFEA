@@ -268,6 +268,16 @@
                 Reactions
             </button>
 
+            @if (State.DesignReport is { EvaluatedCount: > 0 })
+            {
+                <button type="button"
+                        class="ez-btn ez-btn-xs @(State.ShowDesignDcrOverlay ? "ez-btn-active" : "")"
+                        title="Toggle Step 10 color-coded member Unity Check (DCR) overlay"
+                        @onclick="State.ToggleDesignDcrOverlay">
+                    DCR
+                </button>
+            }
+
             <select class="ez-select ez-vp-diagram-select"
                     aria-label="Internal force or moment diagram"
                     title="Display color-filled Axial, Shear, Moment, or Torsion diagrams along members"
@@ -364,7 +374,7 @@
     </div>
 
     @* Bottom-Left HUD: Live Cursor Coordinates / Selection Info / Diagram & Contour Legends *@
-    @if (State.CurrentModel.Nodes.Count > 0 || _toolMode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember || _latestLegend is not null || _latestShellLegend is not null || _latestModeLegend is not null)
+    @if (State.CurrentModel.Nodes.Count > 0 || _toolMode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember || _latestLegend is not null || _latestShellLegend is not null || _latestModeLegend is not null || _latestDcrLegend is not null)
     {
         <div class="ez-viewport-hud-bl">
             @if (_toolMode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember && _hasCursorSnap)
@@ -423,6 +433,15 @@
                             |Vy|max=@State.ActiveUnits.Format(mr.MaxAbsShearY, 2)
                         </span>
                     }
+                    @if (State.DesignReport is not null &&
+                         State.DesignReport.MemberResults.TryGetValue(sm.Id, out MemberDesignSummary? ds) &&
+                         ds.IsEvaluated)
+                    {
+                        <span class="ez-vp-sep">|</span>
+                        <span class="ez-badge @(ds.IsPassing ? "ez-badge-success" : "ez-badge-danger") ez-mono">
+                            DCR=@FormatDcr(ds.GoverningDcr) (@ds.GoverningComboId)
+                        </span>
+                    }
                 </span>
             }
             else if (State.SelectedShellId is not null && State.CurrentModel.Shells.TryGetValue(State.SelectedShellId, out ShellElement? sh))
@@ -439,6 +458,22 @@
                         </span>
                     }
                 </span>
+            }
+            else if (_latestDcrLegend is not null)
+            {
+                <div class="ez-vp-legend">
+                    <strong>Unity Check (DCR):</strong>
+                    <span class="ez-mono">0.0</span>
+                    <span class="ez-vp-dcr-bar" title="DCR color scale: green (<=0.5), yellow (0.75), orange (0.95), red (>1.0 FAIL)"></span>
+                    <span class="ez-mono">1.0+</span>
+                    @if (!string.IsNullOrEmpty(_latestDcrLegend.PeakMemberId))
+                    {
+                        <span class="ez-badge @(_latestDcrLegend.FailingCount > 0 ? "ez-badge-danger" : "ez-badge-success") ez-mono">
+                            Peak: @_latestDcrLegend.PeakMemberId (@FormatDcr(_latestDcrLegend.MaxDcr))
+                        </span>
+                    }
+                    <span class="ez-mono">@_latestDcrLegend.PassingCount/@_latestDcrLegend.EvaluatedCount OK</span>
+                </div>
             }
             else if (_latestModeLegend is not null)
             {
@@ -525,6 +560,7 @@
     private ViewportDiagramLegend? _latestLegend;
     private ViewportShellContourLegend? _latestShellLegend;
     private ViewportModeLegend? _latestModeLegend;
+    private ViewportDcrLegend? _latestDcrLegend;
     private double _lastMaxDispMeters;
     private double _lastEffectiveDefScale;
     private long _lastWorkspaceEpoch = -1;
@@ -553,7 +589,9 @@
         double ModeAmplitudeMultiplier,
         bool ShowReactionArrows,
         bool ShowAppliedLoads,
-        bool ShowLabels);
+        bool ShowLabels,
+        bool ShowDesignDcrOverlay,
+        ModelDesignReport? DesignReport);
 
     private bool HasAnyEigenModes =>
         (State.ModalResult is { IsSuccess: true, Modes.Count: > 0 }) ||
@@ -651,6 +689,7 @@
                 ShowReactionArrows = State.ShowReactionArrows,
                 ShowAppliedLoads = State.ShowAppliedLoads,
                 ShowLabels = State.ShowLabels,
+                ShowDesignDcrOverlay = State.ShowDesignDcrOverlay,
             };
 
             ViewportScenePayload payload = ViewportSceneBuilder.Build(
@@ -661,17 +700,20 @@
                 renderOptions,
                 activeCaseForLoads,
                 State.ModalResult,
-                State.BucklingResult);
+                State.BucklingResult,
+                State.DesignReport);
 
             ViewportDiagramLegend? prevLegend = _latestLegend;
             ViewportShellContourLegend? prevShellLegend = _latestShellLegend;
             ViewportModeLegend? prevModeLegend = _latestModeLegend;
+            ViewportDcrLegend? prevDcrLegend = _latestDcrLegend;
             double prevMaxDisp = _lastMaxDispMeters;
             double prevScale = _lastEffectiveDefScale;
 
             _latestLegend = payload.DiagramLegend;
             _latestShellLegend = payload.ShellContourLegend;
             _latestModeLegend = payload.ModeLegend;
+            _latestDcrLegend = payload.DcrLegend;
             _lastMaxDispMeters = payload.MaxDisplacementMeters;
             _lastEffectiveDefScale = payload.EffectiveDeformedScale;
 
@@ -695,6 +737,7 @@
             if (!Equals(prevLegend, _latestLegend) ||
                 !Equals(prevShellLegend, _latestShellLegend) ||
                 !Equals(prevModeLegend, _latestModeLegend) ||
+                !Equals(prevDcrLegend, _latestDcrLegend) ||
                 Math.Abs(prevMaxDisp - _lastMaxDispMeters) > 1e-12 ||
                 Math.Abs(prevScale - _lastEffectiveDefScale) > 1e-12)
             {
@@ -746,7 +789,12 @@
         State.ModeAmplitudeMultiplier,
         State.ShowReactionArrows,
         State.ShowAppliedLoads,
-        State.ShowLabels);
+        State.ShowLabels,
+        State.ShowDesignDcrOverlay,
+        State.DesignReport);
+
+    private static string FormatDcr(double dcr) =>
+        double.IsFinite(dcr) ? dcr.ToString("F3", CultureInfo.InvariantCulture) : "∞";
 
     private Task StartManualSketchAsync()
     {

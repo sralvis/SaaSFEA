@@ -325,3 +325,139 @@ button, input, select, textarea {
     width: 100%;
     z-index: 2000;
 }
+
+/* Print-Ready Engineering Report Media Rules */
+@media print {
+    @page {
+        margin: 0.5in;
+    }
+
+    html, body, #app, .ez-app-root, .ez-shell, .ez-shell-body, .ez-workspace,
+    .ez-dock-panel, .ez-dock-body, .ez-design-pane, .ez-report-preview-scroll {
+        height: auto !important;
+        min-height: 0 !important;
+        width: 100% !important;
+        overflow: visible !important;
+        position: static !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+
+    .ez-toolbar,
+    .ez-rail,
+    .ez-viewport-host,
+    .ez-status-bar,
+    .ez-dock-header,
+    .ez-modal-backdrop,
+    .no-print,
+    #blazor-error-ui {
+        display: none !important;
+    }
+
+    .ez-print-report {
+        max-width: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .ez-rpt-member-block {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+}
+
+/* Standalone /tools/ Widget Shared Styles */
+.ez-tool-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+
+.ez-tool-title {
+    margin: 0 0 4px 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--ez-text-primary);
+}
+
+.ez-tool-desc {
+    margin: 0;
+    color: var(--ez-text-secondary);
+    font-size: 13px;
+}
+
+.ez-tool-card {
+    background-color: var(--ez-bg-secondary);
+    border: 1px solid var(--ez-border);
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ez-tool-card-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ez-text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ez-tool-grid-2 {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+@media (max-width: 920px) {
+    .ez-tool-grid-2 {
+        grid-template-columns: 1fr;
+    }
+}
+
+.ez-tool-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+}
+
+.ez-tool-kpi {
+    padding: 10px 12px;
+    border-radius: 6px;
+    background-color: var(--ez-bg-primary);
+    border: 1px solid var(--ez-border);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.ez-tool-kpi > span {
+    font-size: 11px;
+    color: var(--ez-text-secondary);
+}
+
+.ez-tool-kpi > strong {
+    font-size: 15px;
+    color: var(--ez-text-primary);
+}
+
+.ez-tool-svg-box {
+    width: 100%;
+    background-color: var(--ez-bg-primary);
+    border: 1px solid var(--ez-border);
+    border-radius: 6px;
+    overflow: hidden;
+}

@@ -1,0 +1,68 @@
+@page "/tools"
+@layout ToolsLayout
+@using SaaSFEA.IO.Catalogs
+
+<PageTitle>Engineering Tools — SaaSFEA</PageTitle>
+
+<div class="ez-tool-header">
+    <div>
+        <h1 class="ez-tool-title">Standalone Structural Engineering Calculators</h1>
+        <p class="ez-tool-desc">
+            Fast, 100% client-side engineering widgets powered by the SaaSFEA .NET 10 finite element solver,
+            ANSI/AISC 360-22 steel design engine, and embedded AISC v16.0 / CISC / EN / NDS shape catalogs.
+        </p>
+    </div>
+</div>
+
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;">
+    <article class="ez-tool-card">
+        <div class="ez-tool-card-title">
+            <span>2D Beam Calculator</span>
+            <span class="ez-badge ez-badge-accent">/tools/beam</span>
+        </div>
+        <p class="ez-tool-desc">
+            Solve simply-supported, cantilever, fixed, and multi-span continuous beams with uniform &amp; point loads,
+            interactive Shear/Moment/Deflection SVG plots, support reactions, and AISC 360-22 LRFD/ASD unity checks.
+        </p>
+        <div style="margin-top:auto; display:flex; gap:8px;">
+            <a href="tools/beam" class="ez-btn ez-btn-primary" style="text-decoration:none;"
+               title="Launch standalone 2D Beam Calculator">
+                Launch 2D Beam Calculator →
+            </a>
+        </div>
+    </article>
+
+    <article class="ez-tool-card">
+        <div class="ez-tool-card-title">
+            <span>AISC Section Property Lookup</span>
+            <span class="ez-badge ez-badge-accent">/tools/section-lookup</span>
+        </div>
+        <p class="ez-tool-desc">
+            Instant fuzzy search across @ShapeCatalogService.Default.Shapes.Count shapes (AISC v16.0 W/HSS/C/L/WT/Pipe,
+            CISC, EN, and NDS timber) with scaled SVG cross-sections, US/SI unit toggle, and compactness ratios.
+        </p>
+        <div style="margin-top:auto; display:flex; gap:8px;">
+            <a href="tools/section-lookup" class="ez-btn ez-btn-primary" style="text-decoration:none;"
+               title="Launch AISC Section Property Lookup">
+                Launch Section Lookup →
+            </a>
+        </div>
+    </article>
+
+    <article class="ez-tool-card">
+        <div class="ez-tool-card-title">
+            <span>2D Truss Solver</span>
+            <span class="ez-badge ez-badge-accent">/tools/truss</span>
+        </div>
+        <p class="ez-tool-desc">
+            Generate Pratt, Howe, or Warren trusses—or edit custom joint coordinates and member connectivity—with
+            color-coded Tension/Compression SVG plots, nodal deflections, and AISC 360-22 axial DCR checks.
+        </p>
+        <div style="margin-top:auto; display:flex; gap:8px;">
+            <a href="tools/truss" class="ez-btn ez-btn-primary" style="text-decoration:none;"
+               title="Launch standalone 2D Truss Solver">
+                Launch 2D Truss Solver →
+            </a>
+        </div>
+    </article>
+</div>

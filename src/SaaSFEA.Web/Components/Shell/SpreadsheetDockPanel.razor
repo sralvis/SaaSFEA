@@ -1,4 +1,5 @@
 @using System.Globalization
+@using SaaSFEA.Web.Components.Design
 @inject ModelStateService State
 
 <section class="ez-dock-panel @DockCssClass" aria-label="Dockable spreadsheet and inspector panel">
@@ -106,6 +107,33 @@
                         title="Inspect linear elastic buckling load factors"
                         @onclick="() => _resultSubTab = ResultSubTab.BucklingModes">
                     Buckling (@(State.BucklingResult?.Modes.Count ?? 0))
+                </button>
+            }
+            else if (State.ActiveStep == WorkflowStepId.Design)
+            {
+                <button type="button"
+                        class="ez-dock-tab @(_designSubTab == DesignPanel.DesignSubTab.Summary ? "active" : "")"
+                        title="Governing load combinations and member unity check (DCR) summary table"
+                        @onclick="() => _designSubTab = DesignPanel.DesignSubTab.Summary">
+                    Unity Check Table
+                </button>
+                <button type="button"
+                        class="ez-dock-tab @(_designSubTab == DesignPanel.DesignSubTab.CalcSheet ? "active" : "")"
+                        title="Expandable step-by-step code calculation sheet with formulas and substitutions"
+                        @onclick="() => _designSubTab = DesignPanel.DesignSubTab.CalcSheet">
+                    Calculation Sheet
+                </button>
+                <button type="button"
+                        class="ez-dock-tab @(_designSubTab == DesignPanel.DesignSubTab.Report ? "active" : "")"
+                        title="Print-ready / PDF engineering calculation report with blank Author and Checked By block"
+                        @onclick="() => _designSubTab = DesignPanel.DesignSubTab.Report">
+                    Print / PDF Report
+                </button>
+                <button type="button"
+                        class="ez-dock-tab @(_designSubTab == DesignPanel.DesignSubTab.Settings ? "active" : "")"
+                        title="Configure LRFD/ASD methods, effective length factors, and concrete/wood parameters"
+                        @onclick="() => _designSubTab = DesignPanel.DesignSubTab.Settings">
+                    Code Settings
                 </button>
             }
         </div>
@@ -329,12 +357,8 @@
                     break;
 
                 case WorkflowStepId.Design:
-                    <div class="ez-empty-inline">
-                        <span>
-                            <strong>Step 10 — Structural Code Design Checks (Phase 6):</strong>
-                            ANSI/AISC 360-22 (LRFD &amp; ASD), ACI 318-19, AWC NDS, and AISI S100 unity checks and printable calculation sheets will mount here.
-                        </span>
-                    </div>
+                    <DesignPanel ActiveSubTab="_designSubTab"
+                                 ActiveSubTabChanged="tab => _designSubTab = tab" />
                     break;
             }
         </div>
@@ -349,6 +373,7 @@
     private MemberSubTab _memberSubTab = MemberSubTab.Members;
     private LoadSubTab _loadSubTab = LoadSubTab.Cases;
     private ResultSubTab _resultSubTab = ResultSubTab.Displacements;
+    private DesignPanel.DesignSubTab _designSubTab = DesignPanel.DesignSubTab.Summary;
 
     private WorkflowStepDefinition ActiveStepDef =>
         WorkflowStepCatalog.All.First(s => s.Id == State.ActiveStep);

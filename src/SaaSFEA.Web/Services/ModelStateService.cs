@@ -72,6 +72,9 @@ public sealed class ModelStateService
     /// <summary>Gets whether the deformed shape overlay is enabled in the viewport.</summary>
     public bool ShowDeformedShape { get; private set; } = true;
 
+    /// <summary>Gets whether the color-coded member Unity Check (DCR) overlay is enabled in the viewport.</summary>
+    public bool ShowDesignDcrOverlay { get; private set; }
+
     /// <summary>Gets whether the coordinate snap grid is visible in the viewport.</summary>
     public bool ShowGrid { get; private set; } = true;
 
@@ -208,6 +211,12 @@ public sealed class ModelStateService
     /// <summary>Gets the diagnostic report from the most recent file import, if any.</summary>
     public UnifiedImportResult? LastImportDiagnostic { get; private set; }
 
+    /// <summary>Gets the active structural code design settings used for Step 10 unity checks.</summary>
+    public DesignCheckSettings DesignSettings { get; private set; } = DesignCheckSettings.Default;
+
+    /// <summary>Gets the latest Step 10 structural design report, or <c>null</c> if not yet evaluated.</summary>
+    public ModelDesignReport? DesignReport { get; private set; }
+
     /// <summary>Gets whether an undo operation is available.</summary>
     public bool CanUndo => _undoStack.Count > 0;
 
@@ -305,6 +314,16 @@ public sealed class ModelStateService
         NotifyStateChanged();
     }
 
+    /// <summary>Loads an externally constructed structural model (e.g. from /tools/) into the workbench.</summary>
+    public void LoadModel(StructuralModel model, AnalysisDimension dimension, WorkflowStepId targetStep = WorkflowStepId.LoadsAndCombos)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        _snapshot = new WorkspaceSnapshot(model, dimension);
+        ResetTransientSessionState($"Loaded '{model.Metadata.Title}' into full workbench.");
+        ActiveStep = targetStep;
+        NotifyStateChanged();
+    }
+
     /// <summary>Applies a Quick Structural Template wizard through the undoable command stack or fresh load.</summary>
     public void ApplyTemplate(StructuralTemplateParameters parameters, bool clearHistory = false)
     {
@@ -324,10 +343,16 @@ public sealed class ModelStateService
                 templateSnapshot.Dimension));
             WorkspaceLoadEpoch++;
             AnalysisResult = null;
+            NonlinearResult = null;
+            ModalResult = null;
+            BucklingResult = null;
+            DesignReport = null;
+            ShowDesignDcrOverlay = false;
             IsResultsStale = false;
             ActiveDiagram = ViewportDiagramKind.None;
             SelectedNodeId = null;
             SelectedMemberId = null;
+            SelectedShellId = null;
             SelectedResultCaseId = templateSnapshot.Model.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
         }
 
@@ -371,6 +396,15 @@ public sealed class ModelStateService
             DockMode = PanelDockMode.Bottom;
         }
 
+        if (step == WorkflowStepId.Design && AnalysisResult is { IsSuccess: true })
+        {
+            DesignReport ??= MemberDesignService.EvaluateModel(CurrentModel, AnalysisResult, DesignSettings);
+            if (DesignReport.EvaluatedCount > 0)
+            {
+                ShowDesignDcrOverlay = true;
+            }
+        }
+
         NotifyStateChanged();
     }
 
@@ -398,6 +432,61 @@ public sealed class ModelStateService
     {
         ShowDeformedShape = !ShowDeformedShape;
         NotifyStateChanged();
+    }
+
+    /// <summary>Toggles the color-coded Unity Check (DCR) overlay in the viewport.</summary>
+    public void ToggleDesignDcrOverlay()
+    {
+        ShowDesignDcrOverlay = !ShowDesignDcrOverlay;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Explicitly sets whether the color-coded Unity Check (DCR) overlay is shown in the viewport.</summary>
+    public void SetShowDesignDcrOverlay(bool show)
+    {
+        if (ShowDesignDcrOverlay == show)
+        {
+            return;
+        }
+
+        ShowDesignDcrOverlay = show;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Updates Step 10 structural design settings and re-evaluates unity checks when solved results exist.</summary>
+    public void UpdateDesignSettings(DesignCheckSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        DesignSettings = settings;
+        if (AnalysisResult is { IsSuccess: true })
+        {
+            DesignReport = MemberDesignService.EvaluateModel(CurrentModel, AnalysisResult, DesignSettings);
+            SetStatus(BuildDesignStatusSummary(DesignReport), isError: false);
+        }
+
+        NotifyStateChanged();
+    }
+
+    /// <summary>Evaluates Step 10 structural code unity checks across all solved load combinations.</summary>
+    public ModelDesignReport? RunDesignChecks(bool enableOverlay = false)
+    {
+        if (AnalysisResult is not { IsSuccess: true })
+        {
+            DesignReport = null;
+            ShowDesignDcrOverlay = false;
+            SetStatusError("Run structural analysis in Step 8 before evaluating Step 10 design checks.");
+            return null;
+        }
+
+        DesignReport = MemberDesignService.EvaluateModel(CurrentModel, AnalysisResult, DesignSettings);
+        if (enableOverlay && DesignReport.EvaluatedCount > 0)
+        {
+            ShowDesignDcrOverlay = true;
+        }
+
+        SetStatus(BuildDesignStatusSummary(DesignReport), isError: false);
+        NotifyStateChanged();
+        return DesignReport;
     }
 
     /// <summary>Toggles the viewport snap grid.</summary>
@@ -866,6 +955,11 @@ public sealed class ModelStateService
         {
             SelectedResultCaseId ??= AnalysisResult.LoadCombinationResults.Keys.FirstOrDefault()
                 ?? AnalysisResult.LoadCaseResults.Keys.FirstOrDefault();
+            DesignReport = MemberDesignService.EvaluateModel(CurrentModel, AnalysisResult, DesignSettings);
+        }
+        else
+        {
+            DesignReport = null;
         }
 
         if (outcome.RunMode == SolverRunMode.ModalOnly && outcome.ModalResult is { IsSuccess: true, Modes.Count: > 0 })
@@ -1088,7 +1182,13 @@ public sealed class ModelStateService
             ? (IsResultsStale ? StepBadgeStatus.Warning : StepBadgeStatus.Complete,
                 IsResultsStale ? "Stale" : "Ready")
             : (StepBadgeStatus.Pending, "—"),
-        WorkflowStepId.Design => (StepBadgeStatus.Upcoming, "P6"),
+        WorkflowStepId.Design => DesignReport is { EvaluatedCount: > 0 } dr
+            ? (IsResultsStale
+                ? (StepBadgeStatus.Warning, "Stale")
+                : (dr.FailingCount > 0
+                    ? (StepBadgeStatus.Warning, $"{dr.FailingCount} NG")
+                    : (StepBadgeStatus.Complete, $"{dr.MaxDcr:F2}")))
+            : (StepBadgeStatus.Pending, "—"),
         _ => (StepBadgeStatus.Pending, "—"),
     };
 
@@ -1146,6 +1246,8 @@ public sealed class ModelStateService
         NonlinearResult = null;
         ModalResult = null;
         BucklingResult = null;
+        DesignReport = null;
+        ShowDesignDcrOverlay = false;
         _liveLogs.Clear();
         CurrentProgress = null;
         LastSolveElapsedMs = 0.0;
@@ -1160,6 +1262,16 @@ public sealed class ModelStateService
             ?? CurrentModel.LoadCases.Keys.FirstOrDefault();
         ValidationResult = CurrentModel.Validate();
         SetStatus(message, isError: false);
+    }
+
+    private static string BuildDesignStatusSummary(ModelDesignReport report)
+    {
+        if (report.EvaluatedCount == 0)
+        {
+            return "Design evaluation complete — no members with supported strength properties were evaluated.";
+        }
+
+        return $"Design check complete: {report.PassingCount}/{report.EvaluatedCount} passing, peak DCR = {report.MaxDcr:F3} ({report.PeakMemberId}).";
     }
 
     private void SetStatus(string message, bool isError)

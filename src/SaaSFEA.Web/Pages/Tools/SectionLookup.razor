@@ -1,0 +1,269 @@
+@page "/tools/section-lookup"
+@page "/tools/sections"
+@layout ToolsLayout
+@using System.Globalization
+@using SaaSFEA.Core.Model
+@using SaaSFEA.Core.Units
+@using SaaSFEA.IO.Catalogs
+@using SaaSFEA.Web.Components.Viewport
+
+<PageTitle>AISC Section Property Lookup — SaaSFEA Tools</PageTitle>
+
+<div class="ez-tool-header">
+    <div>
+        <h1 class="ez-tool-title">AISC v16.0 &amp; Structural Section Property Lookup</h1>
+        <p class="ez-tool-desc">
+            Search embedded AISC v16.0, CISC, EN, and NDS structural shapes with live fuzzy/alias matching,
+            scaled cross-section geometry preview, and US/Metric unit conversion.
+        </p>
+    </div>
+
+    <div class="ez-segmented" role="group" aria-label="Property display unit system">
+        <button type="button" class="ez-segmented-btn @(!_useMetric ? "active" : "")"
+                title="Display properties in US Customary inches (in, in², in³, in⁴)"
+                @onclick="() => _useMetric = false">
+            US (in / ksi)
+        </button>
+        <button type="button" class="ez-segmented-btn @(_useMetric ? "active" : "")"
+                title="Display properties in Metric SI (mm, cm², cm³, cm⁴)"
+                @onclick="() => _useMetric = true">
+            Metric (mm / cm)
+        </button>
+    </div>
+</div>
+
+<div class="ez-tool-card" style="margin-bottom:16px;">
+    <div class="ez-form-row">
+        <label class="ez-field ez-field-wide" title="Type shape designation or alias (e.g. W14X90, HSS6x6x1/4, C10X20, IPE200)">
+            <span>Search Designation / Alias</span>
+            <input type="text" class="ez-input ez-mono"
+                   placeholder="e.g. W14X90, W18X50, HSS6X6X1/4, L4X4X1/2, IPE200..."
+                   value="@_query" @oninput="OnQueryChanged" />
+        </label>
+
+        <label class="ez-field" title="Filter by shape catalog">
+            <span>Catalog</span>
+            <select class="ez-select" value="@_catalogFilter" @onchange="OnCatalogChanged">
+                <option value="">All Catalogs (@ShapeCatalogService.Default.Shapes.Count)</option>
+                @foreach (string cat in AvailableCatalogs)
+                {
+                    <option value="@cat">@cat</option>
+                }
+            </select>
+        </label>
+
+        <label class="ez-field" title="Filter by cross-section shape family">
+            <span>Shape Family</span>
+            <select class="ez-select" value="@_shapeTypeFilter" @onchange="OnTypeChanged">
+                <option value="">All Families</option>
+                @foreach (CrossSectionShapeType st in Enum.GetValues<CrossSectionShapeType>())
+                {
+                    <option value="@st">@st</option>
+                }
+            </select>
+        </label>
+    </div>
+</div>
+
+<div style="display:grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr); gap:16px; align-items:start;">
+    <section class="ez-tool-card">
+        <h2 class="ez-tool-card-title">
+            <span>Matching Shapes</span>
+            <span class="ez-badge ez-badge-accent">@_matches.Count shown</span>
+        </h2>
+
+        <div class="ez-table-wrap" style="max-height:540px;">
+            <table class="ez-table">
+                <thead>
+                    <tr>
+                        <th>Designation</th>
+                        <th>Catalog</th>
+                        <th>Type</th>
+                        <th>d (@LenUnit)</th>
+                        <th>b_f (@LenUnit)</th>
+                        <th>A (@AreaUnit)</th>
+                        <th>I_x (@InertiaUnit)</th>
+                        <th>S_x (@ModulusUnit)</th>
+                        <th>Z_x (@ModulusUnit)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (ShapeMatchResult m in _matches)
+                    {
+                        CatalogShapeEntry sh = m.Shape;
+                        bool selected = _selected?.Name == sh.Name && _selected?.Catalog == sh.Catalog;
+                        <tr class="@(selected ? "selected" : "")"
+                            style="cursor:pointer;"
+                            title="Click to inspect full geometric &amp; mechanical properties for @sh.Name"
+                            @onclick="() => _selected = sh">
+                            <td class="ez-mono"><strong>@sh.Name</strong></td>
+                            <td>@sh.Catalog</td>
+                            <td>@sh.ShapeType</td>
+                            <td class="ez-mono">@FmtLenOpt(sh.DepthM)</td>
+                            <td class="ez-mono">@FmtLenOpt(sh.WidthM)</td>
+                            <td class="ez-mono">@FmtArea(sh.AreaM2)</td>
+                            <td class="ez-mono">@FmtInertia(sh.InertiaZM4)</td>
+                            <td class="ez-mono">@FmtModulus(sh.SectionModulusZM3)</td>
+                            <td class="ez-mono">@FmtModulus(sh.PlasticModulusZM3)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="ez-tool-card">
+        @if (_selected is null)
+        {
+            <div class="ez-empty-inline">Select a shape from the table to inspect properties.</div>
+        }
+        else
+        {
+            CrossSection sec = _selected.ToCrossSection();
+            CrossSectionProfileDto profile = ViewportSceneBuilder.BuildSectionProfile(sec);
+            double rxM = Math.Sqrt(sec.InertiaZ.MetersToFourth / sec.Area.SquareMeters);
+            double ryM = Math.Sqrt(sec.InertiaY.MetersToFourth / sec.Area.SquareMeters);
+
+            <h2 class="ez-tool-card-title">
+                <span class="ez-mono">@_selected.Name</span>
+                <span class="ez-badge ez-badge-accent">@_selected.Catalog · @_selected.ShapeType</span>
+            </h2>
+
+            <div class="ez-tool-svg-box" style="display:flex; justify-content:center; padding:8px;">
+                <svg viewBox="-120 -120 240 240" width="210" height="210" role="img" aria-label="Cross-section profile preview">
+                    <line x1="-110" y1="0" x2="110" y2="0" stroke="#334155" stroke-dasharray="4 3" stroke-width="1" />
+                    <line x1="0" y1="-110" x2="0" y2="110" stroke="#334155" stroke-dasharray="4 3" stroke-width="1" />
+                    <path d="@BuildSectionSvgPath(profile)"
+                          fill="rgba(56,189,248,0.28)"
+                          fill-rule="evenodd"
+                          stroke="#38bdf8"
+                          stroke-width="2" />
+                </svg>
+            </div>
+
+            <div class="ez-table-wrap">
+                <table class="ez-table">
+                    <tbody>
+                        <tr><td>Area (A)</td><td class="ez-mono"><strong>@FmtArea(_selected.AreaM2) @AreaUnit</strong></td></tr>
+                        <tr><td>Overall Depth (d)</td><td class="ez-mono">@FmtLenOpt(_selected.DepthM) @LenUnit</td></tr>
+                        <tr><td>Flange / Outer Width (b)</td><td class="ez-mono">@FmtLenOpt(_selected.WidthM) @LenUnit</td></tr>
+                        <tr><td>Flange Thickness (t_f)</td><td class="ez-mono">@FmtLenOpt(_selected.FlangeThicknessM) @LenUnit</td></tr>
+                        <tr><td>Web Thickness (t_w)</td><td class="ez-mono">@FmtLenOpt(_selected.WebThicknessM) @LenUnit</td></tr>
+                        <tr><td>Wall / Leg Thickness (t)</td><td class="ez-mono">@FmtLenOpt(_selected.WallThicknessM) @LenUnit</td></tr>
+                        <tr><td>Strong-Axis Inertia (I_x / I_z)</td><td class="ez-mono"><strong>@FmtInertia(_selected.InertiaZM4) @InertiaUnit</strong></td></tr>
+                        <tr><td>Weak-Axis Inertia (I_y)</td><td class="ez-mono">@FmtInertia(_selected.InertiaYM4) @InertiaUnit</td></tr>
+                        <tr><td>Strong-Axis Section Modulus (S_x)</td><td class="ez-mono">@FmtModulus(_selected.SectionModulusZM3) @ModulusUnit</td></tr>
+                        <tr><td>Weak-Axis Section Modulus (S_y)</td><td class="ez-mono">@FmtModulus(_selected.SectionModulusYM3) @ModulusUnit</td></tr>
+                        <tr><td>Strong-Axis Plastic Modulus (Z_x)</td><td class="ez-mono">@FmtModulus(_selected.PlasticModulusZM3) @ModulusUnit</td></tr>
+                        <tr><td>Weak-Axis Plastic Modulus (Z_y)</td><td class="ez-mono">@FmtModulus(_selected.PlasticModulusYM3) @ModulusUnit</td></tr>
+                        <tr><td>Radius of Gyration (r_x / r_y)</td><td class="ez-mono">@FmtLen(rxM) / @FmtLen(ryM) @LenUnit</td></tr>
+                        <tr><td>Torsional Constant (J)</td><td class="ez-mono">@FmtInertia(_selected.TorsionalConstantM4) @InertiaUnit</td></tr>
+                        <tr><td>Warping Constant (C_w)</td><td class="ez-mono">@FmtWarping(_selected.WarpingConstantM6) @(_useMetric ? "cm⁶" : "in⁶")</td></tr>
+                        <tr><td>Shear Area (A_vz / A_vy)</td><td class="ez-mono">@FmtArea(_selected.ShearAreaZM2) / @FmtArea(_selected.ShearAreaYM2) @AreaUnit</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private string _query = string.Empty;
+    private string _catalogFilter = "AISC_16";
+    private string _shapeTypeFilter = string.Empty;
+    private bool _useMetric;
+    private IReadOnlyList<ShapeMatchResult> _matches = [];
+    private CatalogShapeEntry? _selected;
+
+    private IEnumerable<string> AvailableCatalogs =>
+        ShapeCatalogService.Default.Shapes.Select(s => s.Catalog).Distinct(StringComparer.Ordinal).OrderBy(s => s, StringComparer.Ordinal);
+
+    private string LenUnit => _useMetric ? "mm" : "in";
+    private string AreaUnit => _useMetric ? "cm²" : "in²";
+    private string InertiaUnit => _useMetric ? "cm⁴" : "in⁴";
+    private string ModulusUnit => _useMetric ? "cm³" : "in³";
+
+    protected override void OnInitialized() => RefreshMatches();
+
+    private void OnQueryChanged(ChangeEventArgs e)
+    {
+        _query = e.Value?.ToString() ?? string.Empty;
+        RefreshMatches();
+    }
+
+    private void OnCatalogChanged(ChangeEventArgs e)
+    {
+        _catalogFilter = e.Value?.ToString() ?? string.Empty;
+        RefreshMatches();
+    }
+
+    private void OnTypeChanged(ChangeEventArgs e)
+    {
+        _shapeTypeFilter = e.Value?.ToString() ?? string.Empty;
+        RefreshMatches();
+    }
+
+    private void RefreshMatches()
+    {
+        CrossSectionShapeType? typeFilter = Enum.TryParse<CrossSectionShapeType>(_shapeTypeFilter, out var st) ? st : null;
+        _matches = ShapeCatalogService.Default.SearchShapes(
+            _query,
+            maxResults: 60,
+            catalogFilter: string.IsNullOrWhiteSpace(_catalogFilter) ? null : _catalogFilter,
+            shapeTypeFilter: typeFilter);
+
+        if (_matches.Count > 0 && (_selected is null || !_matches.Any(m => m.Shape.Name == _selected.Name)))
+        {
+            _selected = _matches[0].Shape;
+        }
+    }
+
+    private string FmtLen(double meters) =>
+        (_useMetric ? Length.FromMeters(meters).ToMillimeters() : Length.FromMeters(meters).ToInches())
+        .ToString("F2", CultureInfo.InvariantCulture);
+
+    private string FmtLenOpt(double? meters) => meters.HasValue ? FmtLen(meters.Value) : "—";
+
+    private string FmtArea(double m2) =>
+        (_useMetric ? m2 * 1e4 : Area.FromSquareMeters(m2).ToSquareInches())
+        .ToString("F2", CultureInfo.InvariantCulture);
+
+    private string FmtInertia(double m4) =>
+        (_useMetric ? m4 * 1e8 : Inertia.FromMetersToFourth(m4).ToInchesToFourth())
+        .ToString("F1", CultureInfo.InvariantCulture);
+
+    private string FmtModulus(double m3) =>
+        (_useMetric ? m3 * 1e6 : SectionModulus.FromCubicMeters(m3).ToCubicInches())
+        .ToString("F1", CultureInfo.InvariantCulture);
+
+    private string FmtWarping(double m6) =>
+        (_useMetric ? m6 * 1e12 : m6 / Math.Pow(0.0254, 6))
+        .ToString("G4", CultureInfo.InvariantCulture);
+
+    private static string BuildSectionSvgPath(CrossSectionProfileDto profile)
+    {
+        float maxDim = Math.Max(profile.ApproxDepthMeters, profile.ApproxWidthMeters);
+        double scale = maxDim > 1e-6 ? 170.0 / maxDim : 100.0;
+        var sb = new System.Text.StringBuilder();
+        AppendLoop(sb, profile.OuterLoopZyMeters, scale);
+        if (profile.InnerLoopZyMeters.Length >= 6)
+        {
+            sb.Append(' ');
+            AppendLoop(sb, profile.InnerLoopZyMeters, scale);
+        }
+
+        return sb.ToString();
+    }
+
+    private static void AppendLoop(System.Text.StringBuilder sb, float[] loop, double scale)
+    {
+        for (int i = 0; i < loop.Length; i += 2)
+        {
+            double x = loop[i] * scale;
+            double y = -loop[i + 1] * scale;
+            sb.Append(CultureInfo.InvariantCulture, $"{(i == 0 ? "M" : "L")}{x:F1} {y:F1} ");
+        }
+
+        sb.Append('Z');
+    }
+}

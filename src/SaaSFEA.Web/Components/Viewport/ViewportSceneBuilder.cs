@@ -6,6 +6,7 @@ using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Solvers;
 using SaaSFEA.Core.Solvers.Dynamics;
 using SaaSFEA.Core.Units;
+using SaaSFEA.Web.Services;
 
 namespace SaaSFEA.Web.Components.Viewport;
 
@@ -37,7 +38,8 @@ public static class ViewportSceneBuilder
         ViewportRenderOptions? options = null,
         string? activeLoadCaseId = null,
         ModalAnalysisResult? modalResult = null,
-        LinearBucklingResult? bucklingResult = null)
+        LinearBucklingResult? bucklingResult = null,
+        ModelDesignReport? designReport = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(units);
@@ -177,6 +179,43 @@ public static class ViewportSceneBuilder
                 modalResult,
                 bucklingResult);
 
+        // Build Step 10 color-coded Unity Check (DCR) member scalars.
+        float[] memberDcrValues = [];
+        ViewportDcrLegend? dcrLegend = null;
+        if (options.ShowDesignDcrOverlay && designReport is { EvaluatedCount: > 0 })
+        {
+            memberDcrValues = new float[resolvedMembers.Count];
+            string peakMemberId = designReport.PeakMemberId ?? string.Empty;
+            string peakComboId = (!string.IsNullOrEmpty(peakMemberId) &&
+                designReport.MemberResults.TryGetValue(peakMemberId, out MemberDesignSummary? peakSummary))
+                ? peakSummary.GoverningComboId
+                : string.Empty;
+
+            for (int i = 0; i < resolvedMembers.Count; i++)
+            {
+                string mId = resolvedMembers[i].Member.Id;
+                if (designReport.MemberResults.TryGetValue(mId, out MemberDesignSummary? summary) && summary.IsEvaluated)
+                {
+                    double clamped = double.IsFinite(summary.GoverningDcr)
+                        ? Math.Clamp(summary.GoverningDcr, 0.0, 999.0)
+                        : 999.0;
+                    memberDcrValues[i] = (float)clamped;
+                }
+                else
+                {
+                    memberDcrValues[i] = -1f;
+                }
+            }
+
+            dcrLegend = new ViewportDcrLegend(
+                designReport.MaxDcr,
+                designReport.EvaluatedCount,
+                designReport.PassingCount,
+                designReport.FailingCount,
+                peakMemberId,
+                peakComboId);
+        }
+
         return new ViewportScenePayload
         {
             Is2DLocked = dimension == AnalysisDimension.PlaneXY2D,
@@ -235,6 +274,9 @@ public static class ViewportSceneBuilder
             ModeSegmentDeltaBytes = PackFloats(modeSegDelta),
             ModeShellBaseBytes = PackFloats(modeShellBase),
             ModeShellDeltaBytes = PackFloats(modeShellDelta),
+            ShowDesignDcrOverlay = options.ShowDesignDcrOverlay && dcrLegend is not null,
+            MemberDcrBytes = PackFloats(memberDcrValues),
+            DcrLegend = dcrLegend,
         };
     }
 

@@ -120,6 +120,13 @@
             </button>
         }
 
+        <a href="tools"
+           class="ez-btn"
+           style="text-decoration:none;"
+           title="Open standalone engineering calculators (/tools/beam, /tools/section-lookup, /tools/truss)">
+            <span>Tools</span>
+        </a>
+
         @if (State.IsSolving)
         {
             <button type="button"
@@ -135,7 +142,14 @@
                 disabled="@State.IsSolving"
                 title="Validate model and run selected solver mode in the dedicated Web Worker"
                 @onclick="HandleRunAnalysisAsync">
-            @if (State.IsSolving)
+            <a href="tools"
+           class="ez-btn"
+           style="text-decoration:none;"
+           title="Open standalone engineering calculators (/tools/beam, /tools/section-lookup, /tools/truss)">
+            <span>Tools</span>
+        </a>
+
+        @if (State.IsSolving)
             {
                 <span>@(State.CurrentProgress is { } p ? $"Solving {p.PercentComplete:F0}%…" : "Solving…")</span>
             }

@@ -288,3 +288,13 @@
     background: linear-gradient(90deg, #2563eb 0%, #06b6d4 25%, #22c55e 50%, #eab308 75%, #ef4444 100%);
     vertical-align: middle;
 }
+
+.ez-vp-dcr-bar {
+    display: inline-block;
+    width: 96px;
+    height: 10px;
+    border-radius: 3px;
+    border: 1px solid var(--ez-border);
+    background: linear-gradient(90deg, #10b981 0%, #22c55e 45%, #eab308 75%, #f97316 95%, #ef4444 100%);
+    vertical-align: middle;
+}

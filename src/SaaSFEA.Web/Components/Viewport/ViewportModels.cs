@@ -166,6 +166,9 @@ public sealed record ViewportRenderOptions
 
     /// <summary>Gets the user scaling multiplier applied atop auto-computed mode-shape amplitude.</summary>
     public double ModeAmplitudeMultiplier { get; init; } = 1.0;
+
+    /// <summary>Gets whether frame/truss members are color-coded by Step 10 Unity Check (DCR) ratios.</summary>
+    public bool ShowDesignDcrOverlay { get; init; }
 }
 
 /// <summary>
@@ -228,6 +231,17 @@ public sealed record ViewportModeLegend(
     double? PeriodSeconds,
     double? BucklingLoadFactor,
     string Label);
+
+/// <summary>
+/// Summary metadata for the Step 10 member Unity Check (DCR) color overlay legend.
+/// </summary>
+public sealed record ViewportDcrLegend(
+    double MaxDcr,
+    int EvaluatedCount,
+    int PassingCount,
+    int FailingCount,
+    string PeakMemberId,
+    string PeakComboId);
 
 /// <summary>
 /// Compact scene payload containing lightweight metadata plus packed little-endian <c>Float32</c>
@@ -412,6 +426,15 @@ public sealed record ViewportScenePayload
     /// <summary>Gets packed <c>Float32</c> scaled modal displacement deltas matching <see cref="ModeShellBaseBytes"/>.</summary>
     public byte[] ModeShellDeltaBytes { get; init; } = [];
 
+    /// <summary>Gets whether member Unity Check (DCR) color coding is active.</summary>
+    public bool ShowDesignDcrOverlay { get; init; }
+
+    /// <summary>Gets packed <c>Float32</c> governing DCR per member (<c>-1</c> if not evaluated).</summary>
+    public byte[] MemberDcrBytes { get; init; } = [];
+
+    /// <summary>Gets legend metadata for active Unity Check (DCR) coloring, if any.</summary>
+    public ViewportDcrLegend? DcrLegend { get; init; }
+
     /// <summary>
     /// Combines all packed <c>Float32</c> geometry buffers into a single contiguous <see cref="byte"/> buffer
     /// for zero-JSON Blazor WASM <c>Uint8Array</c> interop transfer alongside lightweight JSON metadata.
@@ -439,6 +462,7 @@ public sealed record ViewportScenePayload
             ModeSegmentDeltaBytes,
             ModeShellBaseBytes,
             ModeShellDeltaBytes,
+            MemberDcrBytes,
         ];
 
         int totalBytes = 0;
@@ -466,7 +490,7 @@ public sealed record ViewportScenePayload
             slices[0], slices[1], slices[2], slices[3], slices[4],
             slices[5], slices[6], slices[7], slices[8], slices[9],
             slices[10], slices[11], slices[12], slices[13], slices[14],
-            slices[15], slices[16], slices[17], slices[18]);
+            slices[15], slices[16], slices[17], slices[18], slices[19]);
 
         var meta = new ViewportSceneMetadata
         {
@@ -507,6 +531,8 @@ public sealed record ViewportScenePayload
             ShellTriCounts = ShellTriCounts,
             ShellContourLegend = ShellContourLegend,
             ModeLegend = ModeLegend,
+            ShowDesignDcrOverlay = ShowDesignDcrOverlay,
+            DcrLegend = DcrLegend,
             Buffers = layout,
         };
 
@@ -541,7 +567,8 @@ public sealed record ViewportBufferLayout(
     ViewportBufferSlice ModeSegmentBase,
     ViewportBufferSlice ModeSegmentDelta,
     ViewportBufferSlice ModeShellBase,
-    ViewportBufferSlice ModeShellDelta);
+    ViewportBufferSlice ModeShellDelta,
+    ViewportBufferSlice MemberDcr);
 
 /// <summary>
 /// Lightweight JSON-serializable metadata paired with a single contiguous <see cref="byte"/> typed-array buffer.
@@ -658,6 +685,12 @@ public sealed record ViewportSceneMetadata
 
     /// <inheritdoc cref="ViewportScenePayload.ModeLegend" />
     public ViewportModeLegend? ModeLegend { get; init; }
+
+    /// <inheritdoc cref="ViewportScenePayload.ShowDesignDcrOverlay" />
+    public bool ShowDesignDcrOverlay { get; init; }
+
+    /// <inheritdoc cref="ViewportScenePayload.DcrLegend" />
+    public ViewportDcrLegend? DcrLegend { get; init; }
 
     /// <summary>Gets the buffer offset table inside the packed <c>Float32</c> byte array.</summary>
     public required ViewportBufferLayout Buffers { get; init; }

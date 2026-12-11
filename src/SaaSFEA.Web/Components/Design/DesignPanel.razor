@@ -1,0 +1,900 @@
+@using System.Globalization
+@using SaaSFEA.Core.Design.Aci318
+@using SaaSFEA.Core.Design.Aisc360
+@using SaaSFEA.Core.Design.AisiS100
+@using SaaSFEA.Core.Design.Nds
+@using SaaSFEA.Core.Model
+@using SaaSFEA.Core.Units
+@inject ModelStateService State
+@inject IJSRuntime JS
+
+@if (State.AnalysisResult is not { IsSuccess: true })
+{
+    <div class="ez-empty-inline">
+        <span>
+            No solved static results yet. Run analysis in <strong>Step 8</strong> (or click <strong>▶ Run Analysis</strong>) to evaluate code unity checks and generate engineering calculation reports.
+        </span>
+    </div>
+}
+else
+{
+    ModelDesignReport report = State.DesignReport ?? MemberDesignService.EvaluateModel(State.CurrentModel, State.AnalysisResult, State.DesignSettings);
+
+    @if (ActiveSubTab == DesignSubTab.Summary)
+    {
+        <div class="ez-design-pane">
+            <div class="ez-panel-toolbar">
+                <div class="ez-panel-btn-row">
+                    <span class="ez-badge @(report.FailingCount > 0 ? "ez-badge-danger" : report.EvaluatedCount > 0 ? "ez-badge-success" : "ez-badge-warning")"
+                          title="Number of members passing vs total evaluated against design codes">
+                        @report.PassingCount / @report.EvaluatedCount Passing
+                    </span>
+
+                    @if (!string.IsNullOrEmpty(report.PeakMemberId))
+                    {
+                        <span class="ez-badge ez-badge-accent ez-mono"
+                              title="Highest governing Demand-to-Capacity Ratio (DCR) across all evaluated members">
+                            Peak: @report.PeakMemberId (@FormatDcr(report.MaxDcr))
+                        </span>
+                    }
+
+                    @if (State.IsResultsStale)
+                    {
+                        <span class="ez-badge ez-badge-warning" title="Model edited after last solve; re-run analysis to refresh forces and unity checks">
+                            Stale Results
+                        </span>
+                    }
+
+                    <div class="ez-segmented" role="group" aria-label="Steel design method">
+                        <button type="button"
+                                class="ez-segmented-btn @(State.DesignSettings.SteelMethod == Aisc360DesignMethod.Lrfd ? "active" : "")"
+                                title="Evaluate steel members using ANSI/AISC 360-22 LRFD"
+                                @onclick="() => SetSteelMethod(Aisc360DesignMethod.Lrfd)">
+                            LRFD
+                        </button>
+                        <button type="button"
+                                class="ez-segmented-btn @(State.DesignSettings.SteelMethod == Aisc360DesignMethod.Asd ? "active" : "")"
+                                title="Evaluate steel members using ANSI/AISC 360-22 ASD"
+                                @onclick="() => SetSteelMethod(Aisc360DesignMethod.Asd)">
+                            ASD
+                        </button>
+                    </div>
+
+                    <label class="ez-design-check-inline" title="Show only members exceeding unity check (DCR > 1.0)">
+                        <input type="checkbox" @bind="_onlyFailing" />
+                        <span>Failing Only</span>
+                    </label>
+                </div>
+
+                <div class="ez-panel-btn-row">
+                    <button type="button"
+                            class="ez-btn ez-btn-xs @(State.ShowDesignDcrOverlay ? "ez-btn-active" : "")"
+                            title="Toggle color-coded Unity Check (DCR) overlay in the 3D/2D Three.js viewport"
+                            @onclick="State.ToggleDesignDcrOverlay">
+                        @(State.ShowDesignDcrOverlay ? "● 3D DCR On" : "○ 3D DCR Off")
+                    </button>
+
+                    <button type="button"
+                            class="ez-btn ez-btn-xs"
+                            title="Re-evaluate all members with current code parameters"
+                            @onclick="() => State.RunDesignChecks(enableOverlay: false)">
+                        ↻ Re-Check
+                    </button>
+
+                    <button type="button"
+                            class="ez-btn ez-btn-xs ez-btn-primary"
+                            title="Open expandable step-by-step calculation sheet for selected member"
+                            @onclick="() => OpenCalcSheetForMember(SelectedOrPeakMemberId(report))">
+                        Calc Sheet →
+                    </button>
+                </div>
+            </div>
+
+            <div class="ez-table-wrap">
+                <table class="ez-table">
+                    <thead>
+                        <tr>
+                            <th>Member</th>
+                            <th>Label</th>
+                            <th>Design Code</th>
+                            <th>Section</th>
+                            <th>Material</th>
+                            <th>Gov. Combo</th>
+                            <th title="Required axial force (+ tension, - compression)">P_r (@State.ActiveUnits.ForceSymbol)</th>
+                            <th title="Required major-axis bending moment">M_rx (@State.ActiveUnits.MomentSymbol)</th>
+                            <th title="Required major-axis shear force">V_ry (@State.ActiveUnits.ForceSymbol)</th>
+                            <th title="Demand-to-Capacity Ratio (Unity Check <= 1.0)">DCR</th>
+                            <th>Status</th>
+                            <th>Governing Limit State</th>
+                            <th>Trace</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (MemberDesignSummary row in FilteredSummaries(report))
+                        {
+                            bool isSelected = string.Equals(row.MemberId, State.SelectedMemberId, StringComparison.Ordinal);
+                            <tr class="@(isSelected ? "selected" : "")"
+                                style="cursor:pointer;"
+                                title="Click to highlight member in viewport and inspect calculations"
+                                @onclick="() => State.SelectMember(row.MemberId)">
+                                <td class="ez-mono"><strong>@row.MemberId</strong></td>
+                                <td>@(string.IsNullOrWhiteSpace(row.MemberLabel) ? "—" : row.MemberLabel)</td>
+                                <td>@row.CodeLabel</td>
+                                <td class="ez-mono">@row.SectionName</td>
+                                <td>@row.MaterialName</td>
+                                <td class="ez-mono" title="@row.GoverningComboName">@row.GoverningComboId</td>
+                                <td class="ez-mono">@(row.IsEvaluated ? FormatForce(row.GoverningAxial) : "—")</td>
+                                <td class="ez-mono">@(row.IsEvaluated ? FormatMoment(row.GoverningMajorMoment) : "—")</td>
+                                <td class="ez-mono">@(row.IsEvaluated ? FormatForce(row.GoverningMajorShear) : "—")</td>
+                                <td class="ez-mono">
+                                    @if (row.IsEvaluated)
+                                    {
+                                        <span class="ez-dcr-pill @GetDcrCssClass(row.GoverningDcr, row.IsPassing)">
+                                            @FormatDcr(row.GoverningDcr)
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span>—</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (!row.IsEvaluated)
+                                    {
+                                        <span class="ez-badge" title="@row.DiagnosticNote">N/A</span>
+                                    }
+                                    else if (row.IsPassing)
+                                    {
+                                        <span class="ez-badge ez-badge-success">PASS</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="ez-badge ez-badge-danger">FAIL</span>
+                                    }
+                                </td>
+                                <td title="@(row.DiagnosticNote ?? row.GoverningLimitState)">
+                                    @(row.IsEvaluated ? row.GoverningLimitState : row.DiagnosticNote)
+                                </td>
+                                <td>
+                                    @if (row.IsEvaluated)
+                                    {
+                                        <button type="button"
+                                                class="ez-btn ez-btn-xs"
+                                                title="Open expandable step-by-step calculation sheet for @row.MemberId"
+                                                @onclick:stopPropagation="true"
+                                                @onclick="() => OpenCalcSheetForMember(row.MemberId)">
+                                            Steps (@row.GoverningTrace.Steps.Count)
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else if (ActiveSubTab == DesignSubTab.CalcSheet)
+    {
+        MemberDesignSummary? activeSummary = ResolveSelectedSummary(report);
+        <div class="ez-design-pane">
+            <div class="ez-panel-toolbar">
+                <div class="ez-panel-btn-row">
+                    <label class="ez-design-select-wrap" title="Select member to inspect step-by-step code calculation sheet">
+                        <span class="ez-panel-hint">Member:</span>
+                        <select class="ez-select ez-input-xs"
+                                value="@(activeSummary?.MemberId ?? string.Empty)"
+                                @onchange="OnCalcMemberChanged">
+                            @foreach (MemberDesignSummary s in report.OrderedSummaries)
+                            {
+                                <option value="@s.MemberId">
+                                    @s.MemberId — @s.SectionName (@(s.IsEvaluated ? $"DCR {FormatDcr(s.GoverningDcr)}" : "N/A"))
+                                </option>
+                            }
+                        </select>
+                    </label>
+
+                    @if (activeSummary is { IsEvaluated: true, AllComboChecks.Count: > 0 })
+                    {
+                        MemberComboCheckResult activeCombo = ResolveSelectedCombo(activeSummary);
+                        <label class="ez-design-select-wrap" title="Switch evaluated load combination for this member">
+                            <span class="ez-panel-hint">Combo:</span>
+                            <select class="ez-select ez-input-xs"
+                                    value="@activeCombo.CombinationId"
+                                    @onchange="OnCalcComboChanged">
+                                @foreach (MemberComboCheckResult cc in activeSummary.AllComboChecks)
+                                {
+                                    string govMark = string.Equals(cc.CombinationId, activeSummary.GoverningComboId, StringComparison.Ordinal) ? " ★" : "";
+                                    <option value="@cc.CombinationId">
+                                        @cc.CombinationId (@FormatDcr(cc.Dcr))@govMark
+                                    </option>
+                                }
+                            </select>
+                        </label>
+                    }
+                </div>
+
+                <div class="ez-panel-btn-row">
+                    <button type="button" class="ez-btn ez-btn-xs" title="Expand all calculation steps" @onclick="ExpandAllSteps">
+                        Expand All
+                    </button>
+                    <button type="button" class="ez-btn ez-btn-xs" title="Collapse all calculation steps" @onclick="CollapseAllSteps">
+                        Collapse All
+                    </button>
+                    @if (activeSummary is { IsEvaluated: true })
+                    {
+                        <button type="button" class="ez-btn ez-btn-xs" title="Copy plain-text calculation trace to clipboard" @onclick="() => CopyTraceAsync(activeSummary)">
+                            @(_copiedTrace ? "✓ Copied" : "Copy Text")
+                        </button>
+                    }
+                    <button type="button" class="ez-btn ez-btn-xs ez-btn-primary" title="Open print-ready calculation report view" @onclick="() => RequestSubTab(DesignSubTab.Report)">
+                        Print Report →
+                    </button>
+                </div>
+            </div>
+
+            <div class="ez-design-scroll">
+                @if (activeSummary is null)
+                {
+                    <div class="ez-empty-inline">No structural members found in model.</div>
+                }
+                else if (!activeSummary.IsEvaluated)
+                {
+                    <div class="ez-empty-inline">
+                        <strong>@activeSummary.MemberId (@activeSummary.SectionName / @activeSummary.MaterialName):</strong>
+                        <span>@(activeSummary.DiagnosticNote ?? "Not evaluated.")</span>
+                    </div>
+                }
+                else
+                {
+                    MemberComboCheckResult activeCombo = ResolveSelectedCombo(activeSummary);
+                    <div class="ez-calc-summary-strip">
+                        <div class="ez-calc-kv">
+                            <span>Member / Section</span>
+                            <strong class="ez-mono">@activeSummary.MemberId · @activeSummary.SectionName</strong>
+                        </div>
+                        <div class="ez-calc-kv">
+                            <span>Code &amp; Method</span>
+                            <strong>@activeSummary.CodeLabel</strong>
+                        </div>
+                        <div class="ez-calc-kv">
+                            <span>Length</span>
+                            <strong class="ez-mono">@FormatLen(activeSummary.MemberLength)</strong>
+                        </div>
+                        <div class="ez-calc-kv">
+                            <span>Active Combination</span>
+                            <strong class="ez-mono" title="@activeCombo.CombinationName">@activeCombo.CombinationId</strong>
+                        </div>
+                        <div class="ez-calc-kv">
+                            <span>Demands (P_r, M_rx, V_ry)</span>
+                            <strong class="ez-mono">@FormatForce(activeCombo.AxialForce), @FormatMoment(activeCombo.MajorMoment), @FormatForce(activeCombo.MajorShear)</strong>
+                        </div>
+                        <div class="ez-calc-kv">
+                            <span>Unity Check (DCR)</span>
+                            <strong class="ez-mono">
+                                <span class="ez-dcr-pill @GetDcrCssClass(activeCombo.Dcr, activeCombo.IsPassing)">
+                                    @FormatDcr(activeCombo.Dcr) @(activeCombo.IsPassing ? "PASS" : "FAIL")
+                                </span>
+                            </strong>
+                        </div>
+                    </div>
+
+                    <div class="ez-trace-list">
+                        @for (int i = 0; i < activeCombo.Trace.Steps.Count; i++)
+                        {
+                            int idx = i;
+                            CalculationTraceStep step = activeCombo.Trace.Steps[i];
+                            bool expanded = IsStepExpanded(idx);
+                            <div class="ez-trace-card @(expanded ? "expanded" : "")">
+                                <button type="button"
+                                        class="ez-trace-header"
+                                        title="Click to expand or collapse formula, substitution, and notes"
+                                        @onclick="() => ToggleStep(idx)">
+                                    <span class="ez-trace-chevron">@(expanded ? "▾" : "▸")</span>
+                                    <span class="ez-trace-idx ez-mono">[@(idx + 1)]</span>
+                                    <span class="ez-trace-ref ez-mono">@step.SectionReference</span>
+                                    <span class="ez-trace-title">@step.Title</span>
+                                    <span class="ez-trace-result ez-mono">@step.Result</span>
+                                </button>
+                                @if (expanded)
+                                {
+                                    <div class="ez-trace-body">
+                                        <div class="ez-trace-row">
+                                            <span class="ez-trace-lbl">Formula</span>
+                                            <code class="ez-trace-val">@step.Formula</code>
+                                        </div>
+                                        <div class="ez-trace-row">
+                                            <span class="ez-trace-lbl">Substitution</span>
+                                            <code class="ez-trace-val">@step.Substitution</code>
+                                        </div>
+                                        <div class="ez-trace-row">
+                                            <span class="ez-trace-lbl">Result</span>
+                                            <strong class="ez-trace-val ez-mono">@step.Result</strong>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(step.Notes))
+                                        {
+                                            <div class="ez-trace-row">
+                                                <span class="ez-trace-lbl">Notes</span>
+                                                <span class="ez-trace-note">@step.Notes</span>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <div class="ez-panel-toolbar" style="margin-top:8px;">
+                        <span class="ez-panel-hint">
+                            <strong>All Evaluated Load Combinations for @activeSummary.MemberId</strong> (@activeSummary.AllComboChecks.Count)
+                        </span>
+                    </div>
+                    <div class="ez-table-wrap" style="max-height:220px;">
+                        <table class="ez-table">
+                            <thead>
+                                <tr>
+                                    <th>Combo ID</th>
+                                    <th>Combination Name</th>
+                                    <th>P_r (@State.ActiveUnits.ForceSymbol)</th>
+                                    <th>M_rx (@State.ActiveUnits.MomentSymbol)</th>
+                                    <th>V_ry (@State.ActiveUnits.ForceSymbol)</th>
+                                    <th>DCR</th>
+                                    <th>Status</th>
+                                    <th>Governing Limit State</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (MemberComboCheckResult cc in activeSummary.AllComboChecks)
+                                {
+                                    bool selCombo = string.Equals(cc.CombinationId, activeCombo.CombinationId, StringComparison.Ordinal);
+                                    <tr class="@(selCombo ? "selected" : "")"
+                                        style="cursor:pointer;"
+                                        title="Click to view step-by-step calculations for @cc.CombinationId"
+                                        @onclick="() => _selectedComboId = cc.CombinationId">
+                                        <td class="ez-mono"><strong>@cc.CombinationId</strong></td>
+                                        <td>@cc.CombinationName</td>
+                                        <td class="ez-mono">@FormatForce(cc.AxialForce)</td>
+                                        <td class="ez-mono">@FormatMoment(cc.MajorMoment)</td>
+                                        <td class="ez-mono">@FormatForce(cc.MajorShear)</td>
+                                        <td class="ez-mono">
+                                            <span class="ez-dcr-pill @GetDcrCssClass(cc.Dcr, cc.IsPassing)">@FormatDcr(cc.Dcr)</span>
+                                        </td>
+                                        <td>
+                                            <span class="ez-badge @(cc.IsPassing ? "ez-badge-success" : "ez-badge-danger")">
+                                                @(cc.IsPassing ? "PASS" : "FAIL")
+                                            </span>
+                                        </td>
+                                        <td>@cc.GoverningLimitState</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (ActiveSubTab == DesignSubTab.Report)
+    {
+        List<MemberDesignSummary> reportMembers = GetReportMembers(report);
+        <div class="ez-design-pane">
+            <div class="ez-panel-toolbar no-print">
+                <div class="ez-panel-btn-row">
+                    <label class="ez-design-select-wrap" title="Choose which members appear in the printed engineering report">
+                        <span class="ez-panel-hint">Report Scope:</span>
+                        <select class="ez-select ez-input-xs" @bind="_reportScope">
+                            <option value="@ReportScope.AllEvaluated">All Evaluated Members (@report.EvaluatedCount)</option>
+                            <option value="@ReportScope.SelectedOnly">Selected Member Only</option>
+                            <option value="@ReportScope.FailingOnly">Failing Members Only (@report.FailingCount)</option>
+                        </select>
+                    </label>
+                    <label class="ez-design-check-inline" title="Include governing load combination summary table">
+                        <input type="checkbox" @bind="_reportIncludeSummary" />
+                        <span>Summary Table</span>
+                    </label>
+                    <label class="ez-design-check-inline" title="Include step-by-step formula & substitution calculation traces">
+                        <input type="checkbox" @bind="_reportIncludeTraces" />
+                        <span>Detailed Traces</span>
+                    </label>
+                </div>
+
+                <div class="ez-panel-btn-row">
+                    <button type="button"
+                            class="ez-btn ez-btn-xs"
+                            title="Maximize panel for full-screen report preview"
+                            @onclick="ToggleMaximizePreview">
+                        @(State.DockMode == PanelDockMode.Maximized ? "⬓ Restore Dock" : "⛶ Full Preview")
+                    </button>
+                    <button type="button"
+                            class="ez-btn ez-btn-xs ez-btn-primary"
+                            title="Print or save as PDF using your browser print dialog"
+                            @onclick="PrintReportAsync">
+                        🖨 Print / Save PDF
+                    </button>
+                </div>
+            </div>
+
+            <div class="ez-report-preview-scroll">
+                <article class="ez-print-report" aria-label="Printable engineering calculation report">
+                    <header class="ez-rpt-header">
+                        <div class="ez-rpt-title-row">
+                            <div>
+                                <div class="ez-rpt-kicker">STRUCTURAL ENGINEERING CALCULATION REPORT</div>
+                                <h1 class="ez-rpt-title">@State.CurrentModel.Metadata.Title</h1>
+                                @if (!string.IsNullOrWhiteSpace(State.CurrentModel.Metadata.Description))
+                                {
+                                    <p class="ez-rpt-desc">@State.CurrentModel.Metadata.Description</p>
+                                }
+                            </div>
+                            <div class="ez-rpt-status-box">
+                                <div>MAX DCR: <strong>@FormatDcr(report.MaxDcr)</strong></div>
+                                <div>PASSING: <strong>@report.PassingCount / @report.EvaluatedCount</strong></div>
+                            </div>
+                        </div>
+
+                        <div class="ez-rpt-meta-grid">
+                            <div><span>Analysis Space:</span> <strong>@(State.Dimension == AnalysisDimension.PlaneXY2D ? "2D X-Y Plane" : "3D Space Frame")</strong></div>
+                            <div><span>Display Units:</span> <strong>@State.ActiveUnits.Name (@State.ActiveUnits.LengthSymbol, @State.ActiveUnits.ForceSymbol, @State.ActiveUnits.MomentSymbol)</strong></div>
+                            <div><span>Model Entities:</span> <strong>@State.CurrentModel.Nodes.Count Nodes, @State.CurrentModel.Members.Count Members, @State.CurrentModel.Shells.Count Shells</strong></div>
+                            <div><span>Load Combos:</span> <strong>@State.CurrentModel.LoadCombinations.Count Combinations / @State.CurrentModel.LoadCases.Count Cases</strong></div>
+                            <div><span>Steel Method:</span> <strong>ANSI/AISC 360-22 (@State.DesignSettings.SteelMethod.ToString().ToUpperInvariant())</strong></div>
+                            <div><span>Stability Factors:</span> <strong>Kx=@State.DesignSettings.Kx.ToString("F2", CultureInfo.InvariantCulture), Ky=@State.DesignSettings.Ky.ToString("F2", CultureInfo.InvariantCulture), Lb=@(State.DesignSettings.ContinuouslyBracedCompressionFlange ? "0 (Braced)" : "L")</strong></div>
+                        </div>
+
+                        <div class="ez-rpt-signoff-grid" aria-label="Engineering author and checker verification block">
+                            <div class="ez-rpt-signoff-cell">Author: _______________</div>
+                            <div class="ez-rpt-signoff-cell">Date: _______________</div>
+                            <div class="ez-rpt-signoff-cell">Checked By: _______________</div>
+                            <div class="ez-rpt-signoff-cell">Checked Date: _______________</div>
+                        </div>
+                    </header>
+
+                    @if (_reportIncludeSummary)
+                    {
+                        <section class="ez-rpt-section">
+                            <h2 class="ez-rpt-h2">1. Governing Load Combination &amp; Unity Check Summary</h2>
+                            <table class="ez-rpt-table">
+                                <thead>
+                                    <tr>
+                                        <th>Member</th>
+                                        <th>Code</th>
+                                        <th>Section</th>
+                                        <th>Material</th>
+                                        <th>Gov. Combo</th>
+                                        <th>P_r (@State.ActiveUnits.ForceSymbol)</th>
+                                        <th>M_rx (@State.ActiveUnits.MomentSymbol)</th>
+                                        <th>V_ry (@State.ActiveUnits.ForceSymbol)</th>
+                                        <th>DCR</th>
+                                        <th>Status</th>
+                                        <th>Governing Limit State</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (MemberDesignSummary m in reportMembers)
+                                    {
+                                        <tr>
+                                            <td class="ez-mono">@m.MemberId</td>
+                                            <td>@m.CodeLabel</td>
+                                            <td class="ez-mono">@m.SectionName</td>
+                                            <td>@m.MaterialName</td>
+                                            <td class="ez-mono">@m.GoverningComboId</td>
+                                            <td class="ez-mono">@(m.IsEvaluated ? FormatForce(m.GoverningAxial) : "—")</td>
+                                            <td class="ez-mono">@(m.IsEvaluated ? FormatMoment(m.GoverningMajorMoment) : "—")</td>
+                                            <td class="ez-mono">@(m.IsEvaluated ? FormatForce(m.GoverningMajorShear) : "—")</td>
+                                            <td class="ez-mono"><strong>@(m.IsEvaluated ? FormatDcr(m.GoverningDcr) : "—")</strong></td>
+                                            <td><strong>@(m.IsEvaluated ? (m.IsPassing ? "PASS" : "FAIL") : "N/A")</strong></td>
+                                            <td>@(m.IsEvaluated ? m.GoverningLimitState : m.DiagnosticNote)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </section>
+                    }
+
+                    @if (_reportIncludeTraces)
+                    {
+                        <section class="ez-rpt-section">
+                            <h2 class="ez-rpt-h2">@(_reportIncludeSummary ? "2." : "1.") Detailed Step-by-Step Code Calculation Sheets</h2>
+                            @foreach (MemberDesignSummary m in reportMembers.Where(x => x.IsEvaluated))
+                            {
+                                <div class="ez-rpt-member-block">
+                                    <div class="ez-rpt-member-head">
+                                        <span><strong>Member @m.MemberId</strong> — @m.SectionName (@m.MaterialName), L = @FormatLen(m.MemberLength)</span>
+                                        <span>@m.CodeLabel | Gov: @m.GoverningComboId | DCR = <strong>@FormatDcr(m.GoverningDcr)</strong> (@(m.IsPassing ? "PASS" : "FAIL"))</span>
+                                    </div>
+                                    <table class="ez-rpt-table ez-rpt-trace-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:32px;">#</th>
+                                                <th style="width:170px;">Code Reference</th>
+                                                <th style="width:170px;">Check / Step</th>
+                                                <th>Formula &amp; Numeric Substitution</th>
+                                                <th style="width:185px;">Result</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @for (int i = 0; i < m.GoverningTrace.Steps.Count; i++)
+                                            {
+                                                CalculationTraceStep step = m.GoverningTrace.Steps[i];
+                                                <tr>
+                                                    <td class="ez-mono">@(i + 1)</td>
+                                                    <td class="ez-mono">@step.SectionReference</td>
+                                                    <td>@step.Title</td>
+                                                    <td class="ez-mono">
+                                                        <div>@step.Formula</div>
+                                                        <div class="ez-rpt-sub">@step.Substitution</div>
+                                                        @if (!string.IsNullOrWhiteSpace(step.Notes))
+                                                        {
+                                                            <div class="ez-rpt-note">Note: @step.Notes</div>
+                                                        }
+                                                    </td>
+                                                    <td class="ez-mono"><strong>@step.Result</strong></td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        </section>
+                    }
+
+                    <footer class="ez-rpt-footer">
+                        <span>Generated 100% client-side by SaaSFEA (.NET 10 Blazor WebAssembly). Verify all inputs, boundary conditions, and code assumptions independently.</span>
+                        <span>Checked By: _______________</span>
+                    </footer>
+                </article>
+            </div>
+        </div>
+    }
+    else
+    {
+        DesignCheckSettings s = State.DesignSettings;
+        <div class="ez-inspector-form">
+            <div class="ez-panel-toolbar">
+                <span class="ez-panel-hint">Configure code design methodology, stability factors, and material-specific defaults.</span>
+                <button type="button" class="ez-btn ez-btn-xs" title="Reset all Step 10 design parameters to defaults" @onclick="ResetSettings">
+                    Reset Defaults
+                </button>
+            </div>
+
+            <div class="ez-form-row">
+                <label class="ez-field" title="ANSI/AISC 360-22 steel design method">
+                    <span>Steel Method (AISC 360-22)</span>
+                    <select class="ez-select" value="@s.SteelMethod"
+                            @onchange="e => { if (Enum.TryParse<Aisc360DesignMethod>(e.Value?.ToString(), out var m)) State.UpdateDesignSettings(s with { SteelMethod = m }); }">
+                        <option value="@Aisc360DesignMethod.Lrfd">LRFD (phi * Rn)</option>
+                        <option value="@Aisc360DesignMethod.Asd">ASD (Rn / Omega)</option>
+                    </select>
+                </label>
+
+                <label class="ez-field" title="AWC NDS timber design method">
+                    <span>Wood Method (AWC NDS)</span>
+                    <select class="ez-select" value="@s.WoodMethod"
+                            @onchange="e => { if (Enum.TryParse<NdsDesignMethod>(e.Value?.ToString(), out var m)) State.UpdateDesignSettings(s with { WoodMethod = m }); }">
+                        <option value="@NdsDesignMethod.Asd">ASD (Reference * CD)</option>
+                        <option value="@NdsDesignMethod.Lrfd">LRFD (KF * phi * lambda)</option>
+                    </select>
+                </label>
+
+                <label class="ez-field" title="AISI S100 cold-formed steel method">
+                    <span>Cold-Formed (AISI S100)</span>
+                    <select class="ez-select" value="@s.ColdFormedMethod"
+                            @onchange="e => { if (Enum.TryParse<AisiS100DesignMethod>(e.Value?.ToString(), out var m)) State.UpdateDesignSettings(s with { ColdFormedMethod = m }); }">
+                        <option value="@AisiS100DesignMethod.Lrfd">LRFD</option>
+                        <option value="@AisiS100DesignMethod.Asd">ASD</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="ez-form-row">
+                <label class="ez-field" title="Major-axis effective length factor K_x (> 0)">
+                    <span>K_x (Major Buckling)</span>
+                    <input type="number" step="0.05" min="0.1" class="ez-input ez-mono"
+                           value="@s.Kx.ToString("G4", CultureInfo.InvariantCulture)"
+                           @onchange="e => UpdatePositiveDouble(e, v => s with { Kx = v })" />
+                </label>
+                <label class="ez-field" title="Minor-axis effective length factor K_y (> 0)">
+                    <span>K_y (Minor Buckling)</span>
+                    <input type="number" step="0.05" min="0.1" class="ez-input ez-mono"
+                           value="@s.Ky.ToString("G4", CultureInfo.InvariantCulture)"
+                           @onchange="e => UpdatePositiveDouble(e, v => s with { Ky = v })" />
+                </label>
+                <label class="ez-field" title="Torsional buckling effective length factor K_z (> 0)">
+                    <span>K_z (Torsional)</span>
+                    <input type="number" step="0.05" min="0.1" class="ez-input ez-mono"
+                           value="@s.Kz.ToString("G4", CultureInfo.InvariantCulture)"
+                           @onchange="e => UpdatePositiveDouble(e, v => s with { Kz = v })" />
+                </label>
+                <label class="ez-field" title="Lateral-torsional bracing and load combination filtering">
+                    <span>Bracing &amp; Combinations</span>
+                    <span style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; min-height:28px;">
+                        <label class="ez-design-check-inline">
+                            <input type="checkbox" checked="@s.ContinuouslyBracedCompressionFlange"
+                                   @onchange="e => State.UpdateDesignSettings(s with { ContinuouslyBracedCompressionFlange = e.Value is bool b && b })" />
+                            <span>Braced Flange (Lb = 0)</span>
+                        </label>
+                        <label class="ez-design-check-inline">
+                            <input type="checkbox" checked="@s.FilterCombinationsByMethod"
+                                   @onchange="e => State.UpdateDesignSettings(s with { FilterCombinationsByMethod = e.Value is bool b && b })" />
+                            <span>Match Combos to LRFD/ASD</span>
+                        </label>
+                    </span>
+                </label>
+            </div>
+
+            <div class="ez-form-row">
+                <label class="ez-field" title="How ACI 318-19 classifies concrete members (Auto checks verticality & axial ratio)">
+                    <span>Concrete Role (ACI 318-19)</span>
+                    <select class="ez-select" value="@s.ConcreteRole"
+                            @onchange="e => { if (Enum.TryParse<ConcreteMemberRole>(e.Value?.ToString(), out var r)) State.UpdateDesignSettings(s with { ConcreteRole = r }); }">
+                        <option value="@ConcreteMemberRole.Auto">Auto (Columns / Beams)</option>
+                        <option value="@ConcreteMemberRole.Beam">Force All Beams</option>
+                        <option value="@ConcreteMemberRole.Column">Force All Columns</option>
+                    </select>
+                </label>
+                <label class="ez-field" title="Transverse confinement for ACI 318-19 concrete columns">
+                    <span>Column Confinement</span>
+                    <select class="ez-select" value="@s.ConcreteConfinement"
+                            @onchange="e => { if (Enum.TryParse<Aci318ConfinementType>(e.Value?.ToString(), out var c)) State.UpdateDesignSettings(s with { ConcreteConfinement = c }); }">
+                        <option value="@Aci318ConfinementType.Tied">Tied (phi = 0.65)</option>
+                        <option value="@Aci318ConfinementType.Spiral">Spiral (phi = 0.75)</option>
+                    </select>
+                </label>
+                <label class="ez-field" title="Default beam tension reinforcement ratio rho = As/(b*d)">
+                    <span>Beam Steel Ratio (ρ)</span>
+                    <input type="number" step="0.002" min="0.002" max="0.04" class="ez-input ez-mono"
+                           value="@s.ConcreteBeamSteelRatio.ToString("G4", CultureInfo.InvariantCulture)"
+                           @onchange="e => UpdatePositiveDouble(e, v => s with { ConcreteBeamSteelRatio = Math.Clamp(v, 0.002, 0.04) })" />
+                </label>
+                <label class="ez-field" title="Default column total longitudinal reinforcement ratio rho_g = Ast/(b*h)">
+                    <span>Column Steel Ratio (ρ_g)</span>
+                    <input type="number" step="0.005" min="0.005" max="0.08" class="ez-input ez-mono"
+                           value="@s.ConcreteColumnSteelRatio.ToString("G4", CultureInfo.InvariantCulture)"
+                           @onchange="e => UpdatePositiveDouble(e, v => s with { ConcreteColumnSteelRatio = Math.Clamp(v, 0.005, 0.08) })" />
+                </label>
+            </div>
+
+            <div class="ez-form-row">
+                <label class="ez-field" title="AWC NDS wood product family (affects column stability c factor)">
+                    <span>Wood Product (AWC NDS)</span>
+                    <select class="ez-select" value="@s.WoodProductType"
+                            @onchange="e => { if (Enum.TryParse<NdsWoodProductType>(e.Value?.ToString(), out var p)) State.UpdateDesignSettings(s with { WoodProductType = p }); }">
+                        <option value="@NdsWoodProductType.SawnLumber">Sawn Lumber (c = 0.80)</option>
+                        <option value="@NdsWoodProductType.Glulam">Glulam (c = 0.90)</option>
+                        <option value="@NdsWoodProductType.RoundTimber">Round Timber (c = 0.85)</option>
+                    </select>
+                </label>
+                <label class="ez-field" title="AWC NDS load duration factor C_D (ASD only; 1.0 = normal, 1.15 = snow, 1.6 = wind/seismic)">
+                    <span>Wood Load Duration (C_D)</span>
+                    <input type="number" step="0.05" min="0.5" max="2.0" class="ez-input ez-mono"
+                           value="@s.WoodLoadDurationCd.ToString("G3", CultureInfo.InvariantCulture)"
+                           @onchange="e => UpdatePositiveDouble(e, v => s with { WoodLoadDurationCd = Math.Clamp(v, 0.5, 2.0) })" />
+                </label>
+                <label class="ez-field" title="AWC NDS repetitive member factor C_r (1.15 for qualifying framing)">
+                    <span>Repetitive Factor (C_r)</span>
+                    <input type="number" step="0.05" min="1.0" max="1.25" class="ez-input ez-mono"
+                           value="@s.WoodRepetitiveFactorCr.ToString("G3", CultureInfo.InvariantCulture)"
+                           @onchange="e => UpdatePositiveDouble(e, v => s with { WoodRepetitiveFactorCr = Math.Clamp(v, 1.0, 1.25) })" />
+                </label>
+                <label class="ez-field" title="Apply NDS Supplement wet service factors C_M">
+                    <span>Wood Service Condition</span>
+                    <label class="ez-design-check-inline" style="min-height:28px;">
+                        <input type="checkbox" checked="@s.WoodWetService"
+                               @onchange="e => State.UpdateDesignSettings(s with { WoodWetService = e.Value is bool b && b })" />
+                        <span>Wet Service (C_M &lt; 1.0)</span>
+                    </label>
+                </label>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    /// <summary>Identifies the active Step 10 Design panel sub-view.</summary>
+    public enum DesignSubTab
+    {
+        /// <summary>Governing load combination and unity check (DCR) summary table.</summary>
+        Summary = 0,
+
+        /// <summary>Expandable step-by-step code calculation trace sheet.</summary>
+        CalcSheet = 1,
+
+        /// <summary>Print-ready engineering calculation report view.</summary>
+        Report = 2,
+
+        /// <summary>Code design methodology and stability factor settings.</summary>
+        Settings = 3,
+    }
+
+    private enum ReportScope { AllEvaluated, SelectedOnly, FailingOnly }
+
+    private IJSObjectReference? _shellModule;
+    private bool _onlyFailing;
+    private string? _selectedComboId;
+    private readonly HashSet<int> _collapsedSteps = [];
+    private bool _copiedTrace;
+    private ReportScope _reportScope = ReportScope.AllEvaluated;
+    private bool _reportIncludeSummary = true;
+    private bool _reportIncludeTraces = true;
+
+    /// <summary>Gets or sets the active Step 10 sub-view controlled by the dock header tabs.</summary>
+    [Parameter] public DesignSubTab ActiveSubTab { get; set; } = DesignSubTab.Summary;
+
+    /// <summary>Invoked when the user switches sub-tabs from inside the Design panel.</summary>
+    [Parameter] public EventCallback<DesignSubTab> ActiveSubTabChanged { get; set; }
+
+    private IEnumerable<MemberDesignSummary> FilteredSummaries(ModelDesignReport report) =>
+        _onlyFailing
+            ? report.OrderedSummaries.Where(m => m.IsEvaluated && !m.IsPassing)
+            : report.OrderedSummaries;
+
+    private string? SelectedOrPeakMemberId(ModelDesignReport report) =>
+        !string.IsNullOrEmpty(State.SelectedMemberId) && report.MemberResults.ContainsKey(State.SelectedMemberId)
+            ? State.SelectedMemberId
+            : report.PeakMemberId ?? report.OrderedSummaries.FirstOrDefault()?.MemberId;
+
+    private MemberDesignSummary? ResolveSelectedSummary(ModelDesignReport report)
+    {
+        string? targetId = SelectedOrPeakMemberId(report);
+        if (!string.IsNullOrEmpty(targetId) && report.MemberResults.TryGetValue(targetId, out MemberDesignSummary? s))
+        {
+            return s;
+        }
+
+        return report.OrderedSummaries.FirstOrDefault();
+    }
+
+    private MemberComboCheckResult ResolveSelectedCombo(MemberDesignSummary summary)
+    {
+        if (!string.IsNullOrEmpty(_selectedComboId))
+        {
+            MemberComboCheckResult? found = summary.AllComboChecks.FirstOrDefault(
+                c => string.Equals(c.CombinationId, _selectedComboId, StringComparison.Ordinal));
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return summary.AllComboChecks[0];
+    }
+
+    private List<MemberDesignSummary> GetReportMembers(ModelDesignReport report) => _reportScope switch
+    {
+        ReportScope.SelectedOnly => ResolveSelectedSummary(report) is { } sel ? [sel] : [],
+        ReportScope.FailingOnly => report.OrderedSummaries.Where(m => m.IsEvaluated && !m.IsPassing).ToList(),
+        _ => report.OrderedSummaries.Where(m => m.IsEvaluated).ToList(),
+    };
+
+    private async Task RequestSubTab(DesignSubTab tab)
+    {
+        if (ActiveSubTabChanged.HasDelegate)
+        {
+            await ActiveSubTabChanged.InvokeAsync(tab);
+        }
+    }
+
+    private Task OpenCalcSheetForMember(string? memberId)
+    {
+        if (!string.IsNullOrEmpty(memberId))
+        {
+            State.SelectMember(memberId);
+        }
+
+        _selectedComboId = null;
+        _collapsedSteps.Clear();
+        return RequestSubTab(DesignSubTab.CalcSheet);
+    }
+
+    private void OnCalcMemberChanged(ChangeEventArgs e)
+    {
+        string? id = e.Value?.ToString();
+        if (!string.IsNullOrEmpty(id))
+        {
+            State.SelectMember(id);
+            _selectedComboId = null;
+            _collapsedSteps.Clear();
+        }
+    }
+
+    private void OnCalcComboChanged(ChangeEventArgs e) =>
+        _selectedComboId = e.Value?.ToString();
+
+    private bool IsStepExpanded(int index) => !_collapsedSteps.Contains(index);
+
+    private void ToggleStep(int index)
+    {
+        if (!_collapsedSteps.Remove(index))
+        {
+            _collapsedSteps.Add(index);
+        }
+    }
+
+    private void ExpandAllSteps() => _collapsedSteps.Clear();
+
+    private void CollapseAllSteps()
+    {
+        ModelDesignReport? report = State.DesignReport;
+        if (report is null) return;
+        MemberDesignSummary? summary = ResolveSelectedSummary(report);
+        if (summary is null || !summary.IsEvaluated) return;
+        MemberComboCheckResult combo = ResolveSelectedCombo(summary);
+        for (int i = 0; i < combo.Trace.Steps.Count; i++)
+        {
+            _collapsedSteps.Add(i);
+        }
+    }
+
+    private void SetSteelMethod(Aisc360DesignMethod method) =>
+        State.UpdateDesignSettings(State.DesignSettings with { SteelMethod = method });
+
+    private void ResetSettings() =>
+        State.UpdateDesignSettings(DesignCheckSettings.Default);
+
+    private void UpdatePositiveDouble(ChangeEventArgs e, Func<double, DesignCheckSettings> updater)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val) &&
+            double.IsFinite(val) && val > 0.0)
+        {
+            State.UpdateDesignSettings(updater(val));
+        }
+    }
+
+    private void ToggleMaximizePreview() =>
+        State.SetDockMode(State.DockMode == PanelDockMode.Maximized ? PanelDockMode.Bottom : PanelDockMode.Maximized);
+
+    private async Task EnsureShellModuleAsync()
+    {
+        _shellModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/shellInterop.js");
+    }
+
+    private async Task PrintReportAsync()
+    {
+        await EnsureShellModuleAsync();
+        await _shellModule!.InvokeVoidAsync("printReport");
+    }
+
+    private async Task CopyTraceAsync(MemberDesignSummary summary)
+    {
+        await EnsureShellModuleAsync();
+        MemberComboCheckResult combo = ResolveSelectedCombo(summary);
+        string header = $"Member {summary.MemberId} ({summary.SectionName}, {summary.MaterialName}) | {summary.CodeLabel} | Combo: {combo.CombinationId} | DCR = {FormatDcr(combo.Dcr)} ({(combo.IsPassing ? "PASS" : "FAIL")})\n";
+        await _shellModule!.InvokeVoidAsync("copyPlainText", header + combo.Trace.FormatPlainText());
+        _copiedTrace = true;
+        StateHasChanged();
+        await Task.Delay(1500);
+        _copiedTrace = false;
+    }
+
+    private string FormatForce(Force f) =>
+        State.ActiveUnits.ToDisplay(f).ToString("F2", CultureInfo.InvariantCulture);
+
+    private string FormatMoment(Moment m) =>
+        State.ActiveUnits.ToDisplay(m).ToString("F2", CultureInfo.InvariantCulture);
+
+    private string FormatLen(Length len) =>
+        $"{State.ActiveUnits.ToDisplay(len).ToString("F2", CultureInfo.InvariantCulture)} {State.ActiveUnits.LengthSymbol}";
+
+    private static string FormatDcr(double dcr) =>
+        double.IsFinite(dcr) ? dcr.ToString("F3", CultureInfo.InvariantCulture) : "∞";
+
+    private static string GetDcrCssClass(double dcr, bool isPassing)
+    {
+        if (!isPassing || !double.IsFinite(dcr) || dcr > 1.0)
+        {
+            return "dcr-fail";
+        }
+
+        if (dcr >= 0.85)
+        {
+            return "dcr-warn";
+        }
+
+        if (dcr >= 0.50)
+        {
+            return "dcr-mid";
+        }
+
+        return "dcr-low";
+    }
+}
