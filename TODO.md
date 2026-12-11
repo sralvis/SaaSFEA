@@ -8,7 +8,7 @@
 - [x] Implement strongly-typed SI internal storage and `UnitSystem` converter (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) with non-negative geometry guards and xUnit coverage.
 
 ## Priority 2: Core 1D/2D/3D Frame & Truss Solver + Benchmarks (Phase 2)
-- [ ] Implement canonical `StructuralModel` IR (Nodes, Materials, Sections, Frame/Truss Members, Releases, Offsets, Supports/Springs, Load Cases, ASCE 7 Load Combinations).
+- [x] Implement canonical `StructuralModel` IR (Nodes, Materials, Sections, Frame/Truss Members, Releases, Offsets, Supports/Springs, Load Cases, ASCE 7 Load Combinations).
 - [ ] Implement pure-C# CSR sparse matrix structure, Reverse Cuthill-McKee (RCM) bandwidth reordering, and sparse $LDL^T$/Cholesky direct solver with singularity detection (`ArrayPool<T>`/`Span<T>` memory optimization for Blazor WASM per Q-004).
 - [ ] Implement 2D/3D Truss and 2D/3D Frame (Euler-Bernoulli & Timoshenko) stiffness matrices, local-to-global 3D transformation (roll angle & K-node), end-release static condensation, rigid offsets, and fixed-end forces (point, uniform, trapezoidal, thermal, self-weight).
 - [ ] Implement internal force/moment/deflection station recovery along members (N, Vy, Vz, T, My, Mz, u, v, w) and support reaction recovery.
