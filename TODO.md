@@ -10,8 +10,8 @@
 ## Priority 2: Core 1D/2D/3D Frame & Truss Solver + Benchmarks (Phase 2)
 - [x] Implement canonical `StructuralModel` IR (Nodes, Materials, Sections, Frame/Truss Members, Releases, Offsets, Supports/Springs, Load Cases, ASCE 7 Load Combinations).
 - [x] Implement pure-C# CSR sparse matrix structure, Reverse Cuthill-McKee (RCM) bandwidth reordering, and sparse $LDL^T$/Cholesky direct solver with singularity detection (`ArrayPool<T>`/`Span<T>` memory optimization for Blazor WASM per Q-004).
-- [ ] Implement 2D/3D Truss and 2D/3D Frame (Euler-Bernoulli & Timoshenko) stiffness matrices, local-to-global 3D transformation (roll angle & K-node), end-release static condensation, rigid offsets, and fixed-end forces (point, uniform, trapezoidal, thermal, self-weight).
-- [ ] Implement internal force/moment/deflection station recovery along members (N, Vy, Vz, T, My, Mz, u, v, w) and support reaction recovery.
+- [x] Implement 2D/3D Truss and 2D/3D Frame (Euler-Bernoulli & Timoshenko) stiffness matrices, local-to-global 3D transformation (roll angle & K-node), end-release static condensation, rigid offsets, and fixed-end forces (point, uniform, trapezoidal, thermal, self-weight).
+- [x] Implement internal force/moment/deflection station recovery along members (N, Vy, Vz, T, My, Mz, u, v, w) and support reaction recovery.
 - [ ] Add automated xUnit benchmark suite verifying SAP2000 (Ex. 1, 7, 10), RISA-3D (Probs. 1, 2, 3, 4), and STAAD.Pro frame/truss problems within <= 0.1% tolerance.
 
 ## Priority 3: Intuitive Blazor WASM GUI, Spreadsheets & 2D/3D Viewport (Phase 3)
