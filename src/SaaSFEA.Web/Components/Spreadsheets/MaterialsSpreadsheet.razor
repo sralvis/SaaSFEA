@@ -1,0 +1,201 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="Material"
+                 Title="Materials"
+                 Description="Canonical SI elastic, thermal, density, and strength properties. Supports live stress/density conversion and Excel copy/paste."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="m => m.Id"
+                 Units="State.ActiveUnits"
+                 AddRowLabel="+ Blank Steel"
+                 EmptyMessage="No materials defined yet. Use a preset button or paste material rows from Excel."
+                 OnAddRowRequested="AddBlankMaterial"
+                 OnDeleteRowsRequested="DeleteMaterials"
+                 OnApplyBatchAsync="ApplyBatchAsync">
+    <ToolbarPrefix>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add ASTM A992 Structural Steel (Fy = 50 ksi)" @onclick='() => AddPreset("MAT-A992", "MAT-STL", MaterialPresets.SteelA992)'>+ A992</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add ASTM A36 Structural Steel (Fy = 36 ksi)" @onclick='() => AddPreset("MAT-A36", "MAT-STL", MaterialPresets.SteelA36)'>+ A36</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Normal-Weight 4,000 psi Concrete" @onclick='() => AddPreset("MAT-CONC-4000", "MAT-CONC", MaterialPresets.Concrete4000Psi)'>+ 4ksi Conc</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Orthotropic Douglas Fir-Larch No. 2 Lumber" @onclick='() => AddPreset("MAT-WOOD-DFL2", "MAT-WOOD", MaterialPresets.WoodDouglasFirLarch)'>+ DFL Wood</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Aluminum 6061-T6 Alloy" @onclick='() => AddPreset("MAT-AL-6061T6", "MAT-AL", MaterialPresets.Aluminum6061T6)'>+ Al 6061</button>
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> CategoryOptions =
+        Enum.GetValues<MaterialCategory>()
+            .Select(c => new SpreadsheetSelectOption(c.ToString(), c.ToString()))
+            .ToList();
+
+    private IReadOnlyList<Material> Rows =>
+        State.CurrentModel.Materials.Values.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyList<SpreadsheetColumn<Material>> Columns =>
+    [
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Id",
+            Header = "ID",
+            Tooltip = "Unique material identifier. Renaming cascades to assigned members.",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "96px",
+            GetText = m => m.Id,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Name",
+            Header = "Name",
+            Tooltip = "Engineering material designation",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "160px",
+            GetText = m => m.Name,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Category",
+            Header = "Category",
+            Tooltip = "Material family for structural design code checks",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = CategoryOptions,
+            WidthCss = "102px",
+            GetText = m => m.Category.ToString(),
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "E",
+            Header = "E",
+            Tooltip = "Young's elastic modulus (> 0). Editing E automatically updates isotropic G unless G is also specified.",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Stress,
+            DecimalPlaces = 1,
+            WidthCss = "110px",
+            GetSiDouble = m => m.LongitudinalElasticModulus.Pascals,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Nu",
+            Header = "ν",
+            Tooltip = "Poisson's ratio in (-1.0, 0.5) for isotropic materials",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.None,
+            DecimalPlaces = 3,
+            WidthCss = "68px",
+            GetSiDouble = m => m is IsotropicMaterial iso ? iso.PoissonsRatio : ((OrthotropicMaterial)m).Nuxy,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "G",
+            Header = "G",
+            Tooltip = "Shear modulus (> 0). Defaults to E / [2(1 + ν)] for isotropic materials.",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Stress,
+            DecimalPlaces = 1,
+            WidthCss = "110px",
+            GetSiDouble = m => m.EffectiveShearModulus.Pascals,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Density",
+            Header = "Density",
+            Tooltip = "Unit mass density (>= 0) used for self-weight calculation",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Density,
+            DecimalPlaces = 1,
+            WidthCss = "104px",
+            GetSiDouble = m => m.DensityKgPerCubicMeter,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Alpha",
+            Header = "α",
+            Tooltip = "Linear coefficient of thermal expansion (>= 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.ThermalExpansion,
+            DecimalPlaces = -1,
+            WidthCss = "104px",
+            GetSiDouble = m => m.LongitudinalThermalExpansion,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Fy",
+            Header = "Fy",
+            Tooltip = "Specified yield strength (optional; leave blank to clear)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Stress,
+            DecimalPlaces = 1,
+            WidthCss = "94px",
+            GetSiDouble = m => m.YieldStrength?.Pascals,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Fu",
+            Header = "Fu",
+            Tooltip = "Specified ultimate tensile strength (optional; leave blank to clear)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Stress,
+            DecimalPlaces = 1,
+            WidthCss = "94px",
+            GetSiDouble = m => m.UltimateStrength?.Pascals,
+        },
+        new SpreadsheetColumn<Material>
+        {
+            Key = "Fc",
+            Header = "f'c",
+            Tooltip = "Specified concrete compressive strength (optional; leave blank to clear)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Stress,
+            DecimalPlaces = 1,
+            WidthCss = "94px",
+            GetSiDouble = m => m.CompressiveStrength?.Pascals,
+        },
+    ];
+
+    private void AddBlankMaterial()
+    {
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.Materials.Keys, "MAT-");
+        Material preset = MaterialPresets.SteelA992(id);
+        Material mat = new IsotropicMaterial(
+            id,
+            $"Steel {id}",
+            preset.Category,
+            preset.LongitudinalElasticModulus,
+            0.30,
+            preset.DensityKgPerCubicMeter,
+            preset.LongitudinalThermalExpansion)
+        {
+            YieldStrength = preset.YieldStrength,
+            UltimateStrength = preset.UltimateStrength,
+        };
+        State.ExecuteCommand(ModelCommands.UpsertMaterial(mat));
+    }
+
+    private void AddPreset(string defaultId, string prefix, Func<string, Material> factory)
+    {
+        string id = State.CurrentModel.Materials.ContainsKey(defaultId)
+            ? SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.Materials.Keys, prefix)
+            : defaultId;
+        State.ExecuteCommand(ModelCommands.UpsertMaterial(factory(id)));
+    }
+
+    private void DeleteMaterials(IReadOnlyList<Material> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} material(s)",
+            m => m with { Materials = m.Materials.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetStructureMutator.ApplyMaterialsBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

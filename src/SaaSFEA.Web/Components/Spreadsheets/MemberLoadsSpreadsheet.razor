@@ -1,0 +1,367 @@
+@inject ModelStateService State
+
+<div class="ez-member-loads-wrap">
+    @if (_subMode == MemberLoadKind.Distributed)
+    {
+        <SpreadsheetGrid TRow="MemberDistributedLoad"
+                         Title="Member Distributed Loads"
+                         Description="Uniform or trapezoidal line loads along members. Units convert live on unit switch."
+                         Rows="DistRows"
+                         Columns="DistColumns"
+                         RowKeySelector="l => l.Id"
+                         Units="State.ActiveUnits"
+                         Validations="DistValidations"
+                         AddRowLabel="+ Add Distributed"
+                         EmptyMessage="No member distributed loads yet. Click + Add Distributed or paste rows from Excel."
+                         OnRowActivated="l => State.SelectMember(l.MemberId)"
+                         OnAddRowRequested="AddDistLoad"
+                         OnDeleteRowsRequested="DeleteDistLoads"
+                         OnApplyBatchAsync="ApplyDistBatchAsync">
+            <ToolbarPrefix>
+                @RenderModeSwitcher()
+            </ToolbarPrefix>
+        </SpreadsheetGrid>
+    }
+    else if (_subMode == MemberLoadKind.Point)
+    {
+        <SpreadsheetGrid TRow="MemberPointLoad"
+                         Title="Member Point Loads"
+                         Description="Concentrated forces and moments located at normalized position x/L along a member."
+                         Rows="PointRows"
+                         Columns="PointColumns"
+                         RowKeySelector="l => l.Id"
+                         Units="State.ActiveUnits"
+                         Validations="PointValidations"
+                         AddRowLabel="+ Add Point Load"
+                         EmptyMessage="No member point loads yet. Click + Add Point Load or paste rows from Excel."
+                         OnRowActivated="l => State.SelectMember(l.MemberId)"
+                         OnAddRowRequested="AddPointLoad"
+                         OnDeleteRowsRequested="DeletePointLoads"
+                         OnApplyBatchAsync="ApplyPointBatchAsync">
+            <ToolbarPrefix>
+                @RenderModeSwitcher()
+            </ToolbarPrefix>
+        </SpreadsheetGrid>
+    }
+    else
+    {
+        <SpreadsheetGrid TRow="MemberThermalLoad"
+                         Title="Member Thermal Loads"
+                         Description="Uniform axial temperature change ΔT and cross-sectional thermal gradients dT/dy, dT/dz."
+                         Rows="ThermalRows"
+                         Columns="ThermalColumns"
+                         RowKeySelector="l => l.Id"
+                         Units="State.ActiveUnits"
+                         Validations="ThermalValidations"
+                         AddRowLabel="+ Add Thermal Load"
+                         EmptyMessage="No member thermal loads yet. Click + Add Thermal Load or paste rows from Excel."
+                         OnRowActivated="l => State.SelectMember(l.MemberId)"
+                         OnAddRowRequested="AddThermalLoad"
+                         OnDeleteRowsRequested="DeleteThermalLoads"
+                         OnApplyBatchAsync="ApplyThermalBatchAsync">
+            <ToolbarPrefix>
+                @RenderModeSwitcher()
+            </ToolbarPrefix>
+        </SpreadsheetGrid>
+    }
+</div>
+
+@code {
+    private enum MemberLoadKind { Distributed, Point, Thermal }
+
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> DirectionOptions =
+        Enum.GetValues<LoadDirection>()
+            .Select(d => new SpreadsheetSelectOption(d.ToString(), d.ToString()))
+            .ToList();
+
+    private MemberLoadKind _subMode = MemberLoadKind.Distributed;
+
+    private IReadOnlyList<MemberDistributedLoad> DistRows =>
+        State.CurrentModel.MemberDistributedLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyList<MemberPointLoad> PointRows =>
+        State.CurrentModel.MemberPointLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyList<MemberThermalLoad> ThermalRows =>
+        State.CurrentModel.MemberThermalLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> DistValidations =>
+        SpreadsheetValidationHelper.ForMemberLoads(State.ValidationResult, "MEMBER_DIST_LOAD_MISSING_CASE", "MEMBER_DIST_LOAD_MISSING_MEMBER");
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> PointValidations =>
+        SpreadsheetValidationHelper.ForMemberLoads(State.ValidationResult, "MEMBER_POINT_LOAD_MISSING_CASE", "MEMBER_POINT_LOAD_MISSING_MEMBER");
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> ThermalValidations =>
+        SpreadsheetValidationHelper.ForMemberLoads(State.ValidationResult, "MEMBER_THERMAL_LOAD_MISSING_CASE", "MEMBER_THERMAL_LOAD_MISSING_MEMBER");
+
+    private RenderFragment RenderModeSwitcher() => __builder =>
+    {
+        <div class="ez-segmented" role="tablist" aria-label="Member load sub-type">
+            <button type="button"
+                    class="ez-segmented-btn @(_subMode == MemberLoadKind.Distributed ? "active" : "")"
+                    title="Uniform and trapezoidal distributed line loads"
+                    @onclick="() => _subMode = MemberLoadKind.Distributed">
+                Distributed (@DistRows.Count)
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(_subMode == MemberLoadKind.Point ? "active" : "")"
+                    title="Concentrated point forces and moments along member spans"
+                    @onclick="() => _subMode = MemberLoadKind.Point">
+                Point (@PointRows.Count)
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(_subMode == MemberLoadKind.Thermal ? "active" : "")"
+                    title="Uniform temperature deltas and bending thermal gradients"
+                    @onclick="() => _subMode = MemberLoadKind.Thermal">
+                Thermal (@ThermalRows.Count)
+            </button>
+        </div>
+    };
+
+    private IReadOnlyList<SpreadsheetColumn<MemberDistributedLoad>> DistColumns =>
+    [
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "Id", Header = "ID", Tooltip = "Unique distributed load identifier",
+            Kind = SpreadsheetCellKind.Text, WidthCss = "84px", GetText = l => l.Id,
+        },
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "LoadCaseId", Header = "Case", Tooltip = "Parent load case ID",
+            Kind = SpreadsheetCellKind.Text, UseDatalist = true, DynamicSelectOptions = GetCaseOptions, WidthCss = "80px",
+            GetText = l => l.LoadCaseId,
+        },
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "MemberId", Header = "Member", Tooltip = "Target frame member ID",
+            Kind = SpreadsheetCellKind.Text, UseDatalist = true, DynamicSelectOptions = GetMemberOptions, WidthCss = "84px",
+            GetText = l => l.MemberId,
+        },
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "Direction", Header = "Direction", Tooltip = "Global or local load action axis",
+            Kind = SpreadsheetCellKind.Select, SelectOptions = DirectionOptions, WidthCss = "98px",
+            GetText = l => l.Direction.ToString(),
+        },
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "StartIntensity", Header = "w1", Tooltip = "Load intensity at start position x1/L (negative = downward for GlobalY)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.DistributedLoad, DecimalPlaces = 3, WidthCss = "102px",
+            GetSiDouble = l => l.StartIntensity.NewtonsPerMeter,
+        },
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "EndIntensity", Header = "w2", Tooltip = "Load intensity at end position x2/L (equal to w1 for uniform load)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.DistributedLoad, DecimalPlaces = 3, WidthCss = "102px",
+            GetSiDouble = l => l.EndIntensity.NewtonsPerMeter,
+        },
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "StartRelativePosition", Header = "x1/L", Tooltip = "Normalized start location along member in [0.0, 1.0)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, DecimalPlaces = 3, WidthCss = "74px",
+            GetSiDouble = l => l.StartRelativePosition,
+        },
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "EndRelativePosition", Header = "x2/L", Tooltip = "Normalized end location along member in (x1/L, 1.0]",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, DecimalPlaces = 3, WidthCss = "74px",
+            GetSiDouble = l => l.EndRelativePosition,
+        },
+        new SpreadsheetColumn<MemberDistributedLoad>
+        {
+            Key = "IsProjected", Header = "Projected", Tooltip = "Checked = global load intensity is projected onto horizontal/vertical plan length",
+            Kind = SpreadsheetCellKind.Boolean, WidthCss = "74px", GetBool = l => l.IsProjected,
+        },
+    ];
+
+    private IReadOnlyList<SpreadsheetColumn<MemberPointLoad>> PointColumns =>
+    [
+        new SpreadsheetColumn<MemberPointLoad>
+        {
+            Key = "Id", Header = "ID", Tooltip = "Unique member point load identifier",
+            Kind = SpreadsheetCellKind.Text, WidthCss = "84px", GetText = l => l.Id,
+        },
+        new SpreadsheetColumn<MemberPointLoad>
+        {
+            Key = "LoadCaseId", Header = "Case", Tooltip = "Parent load case ID",
+            Kind = SpreadsheetCellKind.Text, UseDatalist = true, DynamicSelectOptions = GetCaseOptions, WidthCss = "80px",
+            GetText = l => l.LoadCaseId,
+        },
+        new SpreadsheetColumn<MemberPointLoad>
+        {
+            Key = "MemberId", Header = "Member", Tooltip = "Target frame member ID",
+            Kind = SpreadsheetCellKind.Text, UseDatalist = true, DynamicSelectOptions = GetMemberOptions, WidthCss = "84px",
+            GetText = l => l.MemberId,
+        },
+        new SpreadsheetColumn<MemberPointLoad>
+        {
+            Key = "Direction", Header = "Direction", Tooltip = "Global or local load action axis",
+            Kind = SpreadsheetCellKind.Select, SelectOptions = DirectionOptions, WidthCss = "98px",
+            GetText = l => l.Direction.ToString(),
+        },
+        new SpreadsheetColumn<MemberPointLoad>
+        {
+            Key = "ForceMagnitude", Header = "P", Tooltip = "Concentrated force magnitude along selected Direction",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, WidthCss = "102px",
+            GetSiDouble = l => l.ForceMagnitude.Newtons,
+        },
+        new SpreadsheetColumn<MemberPointLoad>
+        {
+            Key = "MomentMagnitude", Header = "M", Tooltip = "Concentrated bending/torsional moment magnitude",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, WidthCss = "102px",
+            GetSiDouble = l => l.MomentMagnitude.NewtonMeters,
+        },
+        new SpreadsheetColumn<MemberPointLoad>
+        {
+            Key = "RelativePosition", Header = "x/L", Tooltip = "Normalized distance from I-Node in [0.0, 1.0]",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, DecimalPlaces = 3, WidthCss = "78px",
+            GetSiDouble = l => l.RelativePosition,
+        },
+    ];
+
+    private IReadOnlyList<SpreadsheetColumn<MemberThermalLoad>> ThermalColumns =>
+    [
+        new SpreadsheetColumn<MemberThermalLoad>
+        {
+            Key = "Id", Header = "ID", Tooltip = "Unique thermal load identifier",
+            Kind = SpreadsheetCellKind.Text, WidthCss = "84px", GetText = l => l.Id,
+        },
+        new SpreadsheetColumn<MemberThermalLoad>
+        {
+            Key = "LoadCaseId", Header = "Case", Tooltip = "Parent load case ID",
+            Kind = SpreadsheetCellKind.Text, UseDatalist = true, DynamicSelectOptions = GetCaseOptions, WidthCss = "80px",
+            GetText = l => l.LoadCaseId,
+        },
+        new SpreadsheetColumn<MemberThermalLoad>
+        {
+            Key = "MemberId", Header = "Member", Tooltip = "Target frame member ID",
+            Kind = SpreadsheetCellKind.Text, UseDatalist = true, DynamicSelectOptions = GetMemberOptions, WidthCss = "84px",
+            GetText = l => l.MemberId,
+        },
+        new SpreadsheetColumn<MemberThermalLoad>
+        {
+            Key = "UniformDeltaT", Header = "ΔT", Tooltip = "Uniform axial temperature change (+ = heating / expansion)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.TemperatureDelta, DecimalPlaces = 2, WidthCss = "104px",
+            GetSiDouble = l => l.UniformTemperatureChangeKelvin,
+        },
+        new SpreadsheetColumn<MemberThermalLoad>
+        {
+            Key = "GradientY", Header = "dT/dy", Tooltip = "Thermal bending gradient along local Y axis",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.ThermalGradient, DecimalPlaces = 3, WidthCss = "114px",
+            GetSiDouble = l => l.GradientYKelvinPerMeter,
+        },
+        new SpreadsheetColumn<MemberThermalLoad>
+        {
+            Key = "GradientZ", Header = "dT/dz", Tooltip = "Thermal bending gradient along local Z axis",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.ThermalGradient, DecimalPlaces = 3, WidthCss = "114px",
+            GetSiDouble = l => l.GradientZKelvinPerMeter,
+        },
+    ];
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetCaseOptions() =>
+        State.CurrentModel.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => new SpreadsheetSelectOption(k, k)).ToList();
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetMemberOptions() =>
+        State.CurrentModel.Members.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => new SpreadsheetSelectOption(k, k)).ToList();
+
+    private (string CaseId, string MemberId) ResolveDefaults()
+    {
+        string caseId = State.CurrentModel.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "DL";
+        string memberId = State.SelectedMemberId
+            ?? State.CurrentModel.Members.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault()
+            ?? "M1";
+        return (caseId, memberId);
+    }
+
+    private void AddDistLoad()
+    {
+        (string caseId, string memberId) = ResolveDefaults();
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.MemberDistributedLoads.Keys, "UDL-");
+        var load = MemberDistributedLoad.Uniform(
+            id, caseId, memberId, LoadDirection.GlobalY, State.ActiveUnits.DistributedLoadFromDisplay(-1.0));
+        State.ExecuteCommand(ModelCommands.TransformModel($"Add distributed load {id}", m => m.WithMemberDistributedLoad(load)));
+    }
+
+    private void DeleteDistLoads(IReadOnlyList<MemberDistributedLoad> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} distributed load(s)",
+            m => m with { MemberDistributedLoads = m.MemberDistributedLoads.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyDistBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetLoadsMutator.ApplyMemberDistributedLoadsBatch(State.CurrentModel, DistRows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+
+    private void AddPointLoad()
+    {
+        (string caseId, string memberId) = ResolveDefaults();
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.MemberPointLoads.Keys, "MPL-");
+        var load = new MemberPointLoad(
+            id, caseId, memberId, LoadDirection.GlobalY, State.ActiveUnits.ForceFromDisplay(-10.0), 0.5);
+        State.ExecuteCommand(ModelCommands.TransformModel($"Add member point load {id}", m => m.WithMemberPointLoad(load)));
+    }
+
+    private void DeletePointLoads(IReadOnlyList<MemberPointLoad> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} member point load(s)",
+            m => m with { MemberPointLoads = m.MemberPointLoads.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyPointBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetLoadsMutator.ApplyMemberPointLoadsBatch(State.CurrentModel, PointRows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+
+    private void AddThermalLoad()
+    {
+        (string caseId, string memberId) = ResolveDefaults();
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.MemberThermalLoads.Keys, "TH-");
+        var load = new MemberThermalLoad(id, caseId, memberId, uniformTemperatureChangeKelvin: 25.0);
+        State.ExecuteCommand(ModelCommands.TransformModel($"Add thermal load {id}", m => m.WithMemberThermalLoad(load)));
+    }
+
+    private void DeleteThermalLoads(IReadOnlyList<MemberThermalLoad> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} thermal load(s)",
+            m => m with { MemberThermalLoads = m.MemberThermalLoads.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyThermalBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetLoadsMutator.ApplyMemberThermalLoadsBatch(State.CurrentModel, ThermalRows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

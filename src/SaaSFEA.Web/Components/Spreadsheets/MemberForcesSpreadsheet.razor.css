@@ -1,0 +1,14 @@
+.ez-ss-filter-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--ez-text-secondary);
+    cursor: pointer;
+    user-select: none;
+}
+
+.ez-ss-filter-label input[type="checkbox"] {
+    accent-color: var(--ez-accent);
+    cursor: pointer;
+}

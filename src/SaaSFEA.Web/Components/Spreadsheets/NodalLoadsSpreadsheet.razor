@@ -1,0 +1,133 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="NodalLoad"
+                 Title="Nodal Point Forces &amp; Moments"
+                 Description="Concentrated forces (Fx, Fy, Fz) and moments (Mx, My, Mz) applied at joints in global coordinates."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="l => l.Id"
+                 Units="State.ActiveUnits"
+                 Validations="Validations"
+                 AddRowLabel="+ Add Nodal Load"
+                 EmptyMessage="No nodal loads defined yet. Click + Add Nodal Load or paste rows from Excel."
+                 OnRowActivated="l => State.SelectNode(l.NodeId)"
+                 OnAddRowRequested="AddNodalLoad"
+                 OnDeleteRowsRequested="DeleteNodalLoads"
+                 OnApplyBatchAsync="ApplyBatchAsync" />
+
+@code {
+    private IReadOnlyList<NodalLoad> Rows =>
+        State.CurrentModel.NodalLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> Validations =>
+        SpreadsheetValidationHelper.ForNodalLoads(State.ValidationResult);
+
+    private IReadOnlyList<SpreadsheetColumn<NodalLoad>> Columns =>
+    [
+        new SpreadsheetColumn<NodalLoad>
+        {
+            Key = "Id",
+            Header = "Load ID",
+            Tooltip = "Unique nodal load record identifier",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "84px",
+            GetText = l => l.Id,
+        },
+        new SpreadsheetColumn<NodalLoad>
+        {
+            Key = "LoadCaseId",
+            Header = "Case",
+            Tooltip = "Parent primary load case identifier",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetCaseOptions,
+            WidthCss = "82px",
+            GetText = l => l.LoadCaseId,
+        },
+        new SpreadsheetColumn<NodalLoad>
+        {
+            Key = "NodeId",
+            Header = "Node",
+            Tooltip = "Target structural joint identifier",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetNodeOptions,
+            WidthCss = "82px",
+            GetText = l => l.NodeId,
+        },
+        ForceCol("Fx", "Concentrated force along global +X", l => l.Fx.Newtons, locked2D: false),
+        ForceCol("Fy", "Concentrated force along global +Y (negative = downward gravity)", l => l.Fy.Newtons, locked2D: false),
+        ForceCol("Fz", "Concentrated force along global +Z (3D mode)", l => l.Fz.Newtons, locked2D: true),
+        MomentCol("Mx", "Concentrated moment about global X (3D mode)", l => l.Mx.NewtonMeters, locked2D: true),
+        MomentCol("My", "Concentrated moment about global Y (3D mode)", l => l.My.NewtonMeters, locked2D: true),
+        MomentCol("Mz", "Concentrated moment about global Z (CCW positive in XY plane)", l => l.Mz.NewtonMeters, locked2D: false),
+    ];
+
+    private SpreadsheetColumn<NodalLoad> ForceCol(string key, string tooltip, Func<NodalLoad, double> getter, bool locked2D) =>
+        new()
+        {
+            Key = key,
+            Header = key,
+            Tooltip = locked2D && State.Dimension == AnalysisDimension.PlaneXY2D ? $"{tooltip} (locked in 2D XY mode)" : tooltip,
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Force,
+            DecimalPlaces = 3,
+            WidthCss = "96px",
+            IsCellReadOnly = locked2D ? _ => State.Dimension == AnalysisDimension.PlaneXY2D : null,
+            GetSiDouble = l => getter(l),
+        };
+
+    private SpreadsheetColumn<NodalLoad> MomentCol(string key, string tooltip, Func<NodalLoad, double> getter, bool locked2D) =>
+        new()
+        {
+            Key = key,
+            Header = key,
+            Tooltip = locked2D && State.Dimension == AnalysisDimension.PlaneXY2D ? $"{tooltip} (locked in 2D XY mode)" : tooltip,
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Moment,
+            DecimalPlaces = 3,
+            WidthCss = "100px",
+            IsCellReadOnly = locked2D ? _ => State.Dimension == AnalysisDimension.PlaneXY2D : null,
+            GetSiDouble = l => getter(l),
+        };
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetCaseOptions() =>
+        State.CurrentModel.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => new SpreadsheetSelectOption(k, k)).ToList();
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetNodeOptions() =>
+        State.CurrentModel.Nodes.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => new SpreadsheetSelectOption(k, k)).ToList();
+
+    private void AddNodalLoad()
+    {
+        string caseId = State.CurrentModel.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "DL";
+        string nodeId = State.SelectedNodeId
+            ?? State.CurrentModel.Nodes.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault()
+            ?? "N1";
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.NodalLoads.Keys, "NL-");
+
+        var load = new NodalLoad(id, caseId, nodeId, fy: State.ActiveUnits.ForceFromDisplay(-10.0));
+        State.ExecuteCommand(ModelCommands.TransformModel($"Add nodal load {id}", m => m.WithNodalLoad(load)));
+    }
+
+    private void DeleteNodalLoads(IReadOnlyList<NodalLoad> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} nodal load(s)",
+            m => m with { NodalLoads = m.NodalLoads.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetLoadsMutator.ApplyNodalLoadsBatch(State.CurrentModel, State.Dimension, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

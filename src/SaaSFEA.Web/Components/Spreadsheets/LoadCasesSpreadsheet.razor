@@ -1,0 +1,117 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="LoadCase"
+                 Title="Primary Load Cases"
+                 Description="ASCE 7 load case categories and gravity self-weight multipliers. Supports Excel copy/paste and Fill Down."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="c => c.Id"
+                 Units="State.ActiveUnits"
+                 AddRowLabel="+ Add Load Case"
+                 EmptyMessage="No load cases defined yet. Click a quick-add button or paste load cases from Excel."
+                 OnAddRowRequested="AddDefaultLoadCase"
+                 OnDeleteRowsRequested="DeleteLoadCases"
+                 OnApplyBatchAsync="ApplyBatchAsync">
+    <ToolbarPrefix>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Dead Load case (DL, self-weight = 1.0)"
+                @onclick='() => AddQuickCase("DL", "Dead", LoadCaseCategory.Dead, 1.0)'>+ Dead</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Live Load case (LL)"
+                @onclick='() => AddQuickCase("LL", "Live", LoadCaseCategory.Live, 0.0)'>+ Live</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Wind Load case (WL)"
+                @onclick='() => AddQuickCase("WL", "Wind", LoadCaseCategory.Wind, 0.0)'>+ Wind</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Seismic Load case (EL)"
+                @onclick='() => AddQuickCase("EL", "Seismic", LoadCaseCategory.Seismic, 0.0)'>+ Seismic</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Thermal Load case (TL)"
+                @onclick='() => AddQuickCase("TL", "Thermal", LoadCaseCategory.Thermal, 0.0)'>+ Thermal</button>
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> CategoryOptions =
+        Enum.GetValues<LoadCaseCategory>()
+            .Select(c => new SpreadsheetSelectOption(c.ToString(), c.ToString()))
+            .ToList();
+
+    private IReadOnlyList<LoadCase> Rows =>
+        State.CurrentModel.LoadCases.Values.OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyList<SpreadsheetColumn<LoadCase>> Columns =>
+    [
+        new SpreadsheetColumn<LoadCase>
+        {
+            Key = "Id",
+            Header = "Case ID",
+            Tooltip = "Unique primary load case identifier (e.g., DL, LL, WL). Renaming cascades to loads and combinations.",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "90px",
+            GetText = c => c.Id,
+        },
+        new SpreadsheetColumn<LoadCase>
+        {
+            Key = "Name",
+            Header = "Name",
+            Tooltip = "Display title for this primary load case",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "160px",
+            GetText = c => c.Name,
+        },
+        new SpreadsheetColumn<LoadCase>
+        {
+            Key = "Category",
+            Header = "ASCE 7 Category",
+            Tooltip = "Design load category used by the ASCE 7-22 load combination generator",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = CategoryOptions,
+            WidthCss = "130px",
+            GetText = c => c.Category.ToString(),
+        },
+        new SpreadsheetColumn<LoadCase>
+        {
+            Key = "SelfWeightFactor",
+            Header = "Self-Weight Factor",
+            Tooltip = "Global -Y member self-weight multiplier (typically 1.0 for Dead, 0.0 otherwise)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.None,
+            DecimalPlaces = 3,
+            WidthCss = "128px",
+            GetSiDouble = c => c.SelfWeightFactor,
+        },
+    ];
+
+    private void AddDefaultLoadCase()
+    {
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.LoadCases.Keys, "LC");
+        State.ExecuteCommand(ModelCommands.UpsertLoadCase(new LoadCase(id, $"Load Case {id}", LoadCaseCategory.Live, 0.0)));
+    }
+
+    private void AddQuickCase(string baseId, string name, LoadCaseCategory cat, double selfWeight)
+    {
+        string id = State.CurrentModel.LoadCases.ContainsKey(baseId)
+            ? SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.LoadCases.Keys, baseId)
+            : baseId;
+        string title = id == baseId ? name : $"{name} ({id})";
+        State.ExecuteCommand(ModelCommands.UpsertLoadCase(new LoadCase(id, title, cat, selfWeight)));
+    }
+
+    private void DeleteLoadCases(IReadOnlyList<LoadCase> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} load case(s)",
+            m => m with { LoadCases = m.LoadCases.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetLoadsMutator.ApplyLoadCasesBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

@@ -1,0 +1,147 @@
+@using System.Globalization
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="LoadCombination"
+                 Title="Load Combinations"
+                 Description="Factored linear superposition combinations with dynamic per-load-case factor columns and ASCE 7-22 generation."
+                 Rows="Rows"
+                 Columns="BuildColumns()"
+                 RowKeySelector="c => c.Id"
+                 Units="State.ActiveUnits"
+                 Validations="Validations"
+                 AddRowLabel="+ Add Combo"
+                 EmptyMessage="No load combinations yet. Click ⚡ Generate ASCE 7-22 Combos, + Add Combo, or paste from Excel."
+                 OnAddRowRequested="AddCombo"
+                 OnDeleteRowsRequested="DeleteCombos"
+                 OnApplyBatchAsync="ApplyBatchAsync">
+    <ToolbarPrefix>
+        <button type="button"
+                class="ez-btn ez-btn-xs"
+                disabled="@(State.CurrentModel.LoadCases.Count == 0)"
+                title="Auto-generate ASCE 7-22 LRFD and ASD load combinations from defined load cases"
+                @onclick="() => State.ExecuteCommand(ModelCommands.GenerateAsce722Combinations())">
+            ⚡ Generate ASCE 7-22
+        </button>
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> ComboTypeOptions =
+        Enum.GetValues<LoadCombinationType>()
+            .Select(t => new SpreadsheetSelectOption(t.ToString(), t.ToString()))
+            .ToList();
+
+    private IReadOnlyList<LoadCombination> Rows =>
+        State.CurrentModel.LoadCombinations.Values.OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> Validations =>
+        SpreadsheetValidationHelper.ForLoadCombinations(State.ValidationResult);
+
+    private IReadOnlyList<SpreadsheetColumn<LoadCombination>> BuildColumns()
+    {
+        var cols = new List<SpreadsheetColumn<LoadCombination>>
+        {
+            new()
+            {
+                Key = "Id",
+                Header = "Combo ID",
+                Tooltip = "Unique load combination identifier",
+                Kind = SpreadsheetCellKind.Text,
+                WidthCss = "90px",
+                GetText = c => c.Id,
+            },
+            new()
+            {
+                Key = "Name",
+                Header = "Name",
+                Tooltip = "Descriptive load combination title",
+                Kind = SpreadsheetCellKind.Text,
+                WidthCss = "170px",
+                GetText = c => c.Name,
+            },
+            new()
+            {
+                Key = "CombinationType",
+                Header = "Type",
+                Tooltip = "Limit state methodology (LRFD, ASD, or Service)",
+                Kind = SpreadsheetCellKind.Select,
+                SelectOptions = ComboTypeOptions,
+                WidthCss = "84px",
+                GetText = c => c.CombinationType.ToString(),
+            },
+        };
+
+        foreach (LoadCase lc in State.CurrentModel.LoadCases.Values.OrderBy(x => x.Id, StringComparer.Ordinal))
+        {
+            string caseId = lc.Id;
+            cols.Add(new SpreadsheetColumn<LoadCombination>
+            {
+                Key = $"{SpreadsheetLoadsMutator.CaseFactorColumnPrefix}{caseId}",
+                Header = caseId,
+                Tooltip = $"Load factor applied to primary load case '{caseId}' ({lc.Name}, {lc.Category})",
+                Kind = SpreadsheetCellKind.Number,
+                UnitKind = SpreadsheetUnitKind.None,
+                DecimalPlaces = 3,
+                WidthCss = "72px",
+                GetSiDouble = combo =>
+                {
+                    double sum = 0.0;
+                    foreach (LoadCaseFactor f in combo.Factors)
+                    {
+                        if (string.Equals(f.LoadCaseId, caseId, StringComparison.Ordinal))
+                        {
+                            sum += f.Factor;
+                        }
+                    }
+
+                    return sum;
+                },
+            });
+        }
+
+        cols.Add(new SpreadsheetColumn<LoadCombination>
+        {
+            Key = "Formula",
+            Header = "Superposition Formula",
+            Tooltip = "Read-only linear superposition summary",
+            Kind = SpreadsheetCellKind.Text,
+            IsReadOnly = true,
+            WidthCss = "180px",
+            GetText = combo => string.Join(
+                " + ",
+                combo.Factors.Select(f => $"{f.Factor.ToString("G4", CultureInfo.InvariantCulture)}·{f.LoadCaseId}")),
+        });
+
+        return cols;
+    }
+
+    private void AddCombo()
+    {
+        string defCase = State.CurrentModel.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "DL";
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.LoadCombinations.Keys, "LCB-");
+        var combo = new LoadCombination(id, $"Combo {id}", LoadCombinationType.Lrfd, [new LoadCaseFactor(defCase, 1.0)]);
+        State.ExecuteCommand(ModelCommands.TransformModel($"Add combination {id}", m => m.WithLoadCombination(combo)));
+    }
+
+    private void DeleteCombos(IReadOnlyList<LoadCombination> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} load combination(s)",
+            m => m with { LoadCombinations = m.LoadCombinations.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetLoadsMutator.ApplyLoadCombinationsBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

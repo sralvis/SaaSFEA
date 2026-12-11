@@ -1,0 +1,91 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="NodalDisplacement"
+                 Title="Joint Displacements"
+                 Description="Solved global nodal translations (Dx, Dy, Dz) and rotations (Rx, Ry, Rz) in active units. Copyable to Excel."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="d => d.NodeId"
+                 Units="State.ActiveUnits"
+                 IsReadOnly="true"
+                 AllowAddRow="false"
+                 AllowDeleteRow="false"
+                 AllowFillDown="false"
+                 SelectedRowKey="@State.SelectedNodeId"
+                 EmptyMessage="No displacement results for the active case."
+                 OnRowActivated="d => State.SelectNode(d.NodeId)">
+    <ToolbarPrefix>
+        @if (MaxTotalDispMeters > 0.0)
+        {
+            <span class="ez-badge ez-badge-accent ez-mono" title="Maximum resultant translational displacement across all joints">
+                Max |δ|: @State.ActiveUnits.Format(Length.FromMeters(MaxTotalDispMeters), 4)
+            </span>
+        }
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    /// <summary>Gets or sets the solved load case or combination result to tabulate.</summary>
+    [Parameter, EditorRequired] public LoadCaseResult Result { get; set; } = default!;
+
+    private IReadOnlyList<NodalDisplacement> Rows =>
+        Result.Displacements.Values.OrderBy(d => d.NodeId, StringComparer.Ordinal).ToList();
+
+    private double MaxTotalDispMeters => Rows.Count == 0
+        ? 0.0
+        : Rows.Max(ComputeMagnitudeMeters);
+
+    private IReadOnlyList<SpreadsheetColumn<NodalDisplacement>> Columns =>
+    [
+        new SpreadsheetColumn<NodalDisplacement>
+        {
+            Key = "NodeId", Header = "Node", Tooltip = "Joint identifier",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "84px", GetText = d => d.NodeId,
+        },
+        new SpreadsheetColumn<NodalDisplacement>
+        {
+            Key = "Dx", Header = "Dx", Tooltip = "Global X translation",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 5, IsReadOnly = true, WidthCss = "108px",
+            GetSiDouble = d => d.Dx.Meters,
+        },
+        new SpreadsheetColumn<NodalDisplacement>
+        {
+            Key = "Dy", Header = "Dy", Tooltip = "Global Y vertical translation",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 5, IsReadOnly = true, WidthCss = "108px",
+            GetSiDouble = d => d.Dy.Meters,
+        },
+        new SpreadsheetColumn<NodalDisplacement>
+        {
+            Key = "Dz", Header = "Dz", Tooltip = "Global Z out-of-plane translation",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 5, IsReadOnly = true, WidthCss = "108px",
+            GetSiDouble = d => d.Dz.Meters,
+        },
+        new SpreadsheetColumn<NodalDisplacement>
+        {
+            Key = "Rx", Header = "Rx", Tooltip = "Global X rotation",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Angle, DecimalPlaces = 4, IsReadOnly = true, WidthCss = "98px",
+            GetSiDouble = d => d.Rx.Radians,
+        },
+        new SpreadsheetColumn<NodalDisplacement>
+        {
+            Key = "Ry", Header = "Ry", Tooltip = "Global Y rotation",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Angle, DecimalPlaces = 4, IsReadOnly = true, WidthCss = "98px",
+            GetSiDouble = d => d.Ry.Radians,
+        },
+        new SpreadsheetColumn<NodalDisplacement>
+        {
+            Key = "Rz", Header = "Rz", Tooltip = "Global Z in-plane rotation",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Angle, DecimalPlaces = 4, IsReadOnly = true, WidthCss = "98px",
+            GetSiDouble = d => d.Rz.Radians,
+        },
+        new SpreadsheetColumn<NodalDisplacement>
+        {
+            Key = "Mag", Header = "|δ|", Tooltip = "Resultant translational displacement magnitude sqrt(Dx² + Dy² + Dz²)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 5, IsReadOnly = true, WidthCss = "108px",
+            GetSiDouble = d => ComputeMagnitudeMeters(d),
+        },
+    ];
+
+    private static double ComputeMagnitudeMeters(NodalDisplacement d) =>
+        Math.Sqrt((d.Dx.Meters * d.Dx.Meters) + (d.Dy.Meters * d.Dy.Meters) + (d.Dz.Meters * d.Dz.Meters));
+}

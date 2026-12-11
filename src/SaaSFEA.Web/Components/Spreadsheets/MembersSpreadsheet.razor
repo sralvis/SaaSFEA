@@ -1,0 +1,234 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="FrameMember"
+                 Title="Frame &amp; Truss Members"
+                 Description="1D connectivity, material/section assignments, local roll angle / K-node orientation, and Timoshenko shear flags."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="m => m.Id"
+                 Units="State.ActiveUnits"
+                 SelectedRowKey="@State.SelectedMemberId"
+                 Validations="Validations"
+                 AddRowLabel="+ Add Member"
+                 EmptyMessage="No members defined yet. Add nodes/materials/sections first, then click + Add Member or paste from Excel."
+                 OnRowActivated="m => State.SelectMember(m.Id)"
+                 OnAddRowRequested="AddMember"
+                 OnDeleteRowsRequested="DeleteMembers"
+                 OnApplyBatchAsync="ApplyBatchAsync" />
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> MemberTypeOptions =
+        Enum.GetValues<FrameMemberType>()
+            .Select(t => new SpreadsheetSelectOption(t.ToString(), t.ToString()))
+            .ToList();
+
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> TensionCompressionOptions =
+        Enum.GetValues<TensionCompressionFlag>()
+            .Select(f => new SpreadsheetSelectOption(f.ToString(), f.ToString()))
+            .ToList();
+
+    private IReadOnlyList<FrameMember> Rows =>
+        State.CurrentModel.Members.Values.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> Validations =>
+        SpreadsheetValidationHelper.ForMembers(State.ValidationResult);
+
+    private IReadOnlyList<SpreadsheetColumn<FrameMember>> Columns =>
+    [
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "Id",
+            Header = "Member ID",
+            Tooltip = "Unique member identifier. Renaming cascades to member loads.",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "88px",
+            GetText = m => m.Id,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "MemberType",
+            Header = "Type",
+            Tooltip = "Frame (axial + shear + bending + torsion) or Truss (axial force only)",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = MemberTypeOptions,
+            WidthCss = "78px",
+            GetText = m => m.MemberType.ToString(),
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "StartNodeId",
+            Header = "I-Node",
+            Tooltip = "Start (I) joint identifier",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetNodeOptions,
+            WidthCss = "82px",
+            GetText = m => m.StartNodeId,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "EndNodeId",
+            Header = "J-Node",
+            Tooltip = "End (J) joint identifier (must differ from I-Node)",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetNodeOptions,
+            WidthCss = "82px",
+            GetText = m => m.EndNodeId,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "MaterialId",
+            Header = "Material",
+            Tooltip = "Assigned material identifier",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetMaterialOptions,
+            WidthCss = "96px",
+            GetText = m => m.MaterialId,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "CrossSectionId",
+            Header = "Section",
+            Tooltip = "Assigned cross-section identifier",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetSectionOptions,
+            WidthCss = "102px",
+            GetText = m => m.CrossSectionId,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "Length",
+            Header = "Length",
+            Tooltip = "Computed Euclidean centerline length between I-Node and J-Node",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            IsReadOnly = true,
+            WidthCss = "92px",
+            GetSiDouble = ComputeMemberLengthMeters,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "RollAngle",
+            Header = "Roll β",
+            Tooltip = "Local-axis roll angle β about member longitudinal axis",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Angle,
+            DecimalPlaces = 2,
+            WidthCss = "88px",
+            GetSiDouble = m => m.RollAngle.Radians,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "OrientationNodeId",
+            Header = "K-Node",
+            Tooltip = "Optional orientation node defining local X-Y plane (must not be collinear with I-J)",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetNodeOptions,
+            WidthCss = "82px",
+            GetText = m => m.OrientationNodeId ?? string.Empty,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "TensionCompressionFlag",
+            Header = "T/C Flag",
+            Tooltip = "Axial capacity behavior (Both, TensionOnly, or CompressionOnly)",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = TensionCompressionOptions,
+            WidthCss = "116px",
+            GetText = m => m.TensionCompressionFlag.ToString(),
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "ShearDeformationFlag",
+            Header = "Shear Def.",
+            Tooltip = "Checked = Timoshenko beam theory (includes shear deformation); Unchecked = Euler-Bernoulli",
+            Kind = SpreadsheetCellKind.Boolean,
+            WidthCss = "74px",
+            GetBool = m => m.ShearDeformationFlag,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "ReleasesSummary",
+            Header = "Releases (I/J)",
+            Tooltip = "Summary of end releases & rigid offsets — edit full DOF flags in the End Releases tab",
+            Kind = SpreadsheetCellKind.Text,
+            IsReadOnly = true,
+            WidthCss = "92px",
+            GetText = FormatReleasesSummary,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "Label",
+            Header = "Label",
+            Tooltip = "Optional engineering member label (e.g., G1, Roof Chord)",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "118px",
+            GetText = m => m.Label ?? string.Empty,
+        },
+    ];
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetNodeOptions() =>
+        State.CurrentModel.Nodes.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => new SpreadsheetSelectOption(k, k)).ToList();
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetMaterialOptions() =>
+        State.CurrentModel.Materials.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => new SpreadsheetSelectOption(k, k)).ToList();
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetSectionOptions() =>
+        State.CurrentModel.CrossSections.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => new SpreadsheetSelectOption(k, k)).ToList();
+
+    private double? ComputeMemberLengthMeters(FrameMember m)
+    {
+        if (State.CurrentModel.Nodes.TryGetValue(m.StartNodeId, out StructuralNode? ni) &&
+            State.CurrentModel.Nodes.TryGetValue(m.EndNodeId, out StructuralNode? nj))
+        {
+            return ni.DistanceTo(nj).Meters;
+        }
+
+        return null;
+    }
+
+    private static string FormatReleasesSummary(FrameMember m)
+    {
+        string iTag = m.StartReleases.HasAnyRelease ? "Rel" : "Fix";
+        string jTag = m.EndReleases.HasAnyRelease ? "Rel" : "Fix";
+        bool hasOff = m.RigidOffsets.StartOffset.Meters > 0.0 || m.RigidOffsets.EndOffset.Meters > 0.0;
+        return hasOff ? $"{iTag}/{jTag}*" : $"{iTag}/{jTag}";
+    }
+
+    private void AddMember()
+    {
+        List<string> nodeIds = State.CurrentModel.Nodes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        string start = nodeIds.Count >= 1 ? nodeIds[0] : "N1";
+        string end = nodeIds.Count >= 2 ? nodeIds[1] : (start == "N1" ? "N2" : "N1");
+        string mat = State.CurrentModel.Materials.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "MAT-A992";
+        string sec = State.CurrentModel.CrossSections.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "SEC-1";
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.Members.Keys, "M");
+
+        State.ExecuteCommand(ModelCommands.UpsertMember(new FrameMember(id, start, end, mat, sec)));
+        State.SelectMember(id);
+    }
+
+    private void DeleteMembers(IReadOnlyList<FrameMember> targets)
+    {
+        if (targets.Count == 0) return;
+        State.ExecuteCommand(ModelCommands.DeleteMembers(targets.Select(m => m.Id)));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetStructureMutator.ApplyMembersBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

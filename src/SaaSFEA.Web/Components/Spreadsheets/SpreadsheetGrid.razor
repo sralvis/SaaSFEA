@@ -1,0 +1,1410 @@
+@typeparam TRow
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="ez-ss-root" @ref="_gridEl">
+    <div class="ez-ss-toolbar">
+        <div class="ez-ss-toolbar-left">
+            @if (!string.IsNullOrWhiteSpace(Title))
+            {
+                <span class="ez-ss-title" title="@Description">@Title</span>
+            }
+
+            <span class="ez-badge ez-mono" title="Visible row count">@Rows.Count row(s)</span>
+
+            @if (Rows.Count > 0 && Columns.Count > 0)
+            {
+                SpreadsheetCellRange range = CurrentRange;
+                <span class="ez-badge ez-badge-accent ez-mono" title="Active cell / selection range">
+                    @(range.IsSingleCell
+                        ? $"R{ActiveRow + 1}:C{ActiveCol + 1}"
+                        : $"R{range.TopRow + 1}:C{range.LeftCol + 1} ({range.RowCount}×{range.ColCount})")
+                </span>
+            }
+
+            @if (ToolbarPrefix is not null)
+            {
+                <div class="ez-ss-custom-group">@ToolbarPrefix</div>
+            }
+        </div>
+
+        <div class="ez-ss-toolbar-actions">
+            @if (!IsReadOnly && AllowAddRow)
+            {
+                <button type="button"
+                        class="ez-btn ez-btn-primary ez-btn-xs"
+                        title="Append a new row (or paste rows below the bottom row from Excel)"
+                        @onclick="HandleAddRowAsync">
+                    @AddRowLabel
+                </button>
+            }
+
+            @if (!IsReadOnly && AllowDeleteRow)
+            {
+                <button type="button"
+                        class="ez-btn ez-btn-xs"
+                        disabled="@(Rows.Count == 0)"
+                        title="Delete the selected row(s)"
+                        @onclick="HandleDeleteSelectedRowsAsync">
+                    Delete Row(s)
+                </button>
+            }
+
+            @if (!IsReadOnly && AllowFillDown)
+            {
+                <button type="button"
+                        class="ez-btn ez-btn-xs"
+                        disabled="@(Rows.Count < 2)"
+                        title="Fill top value down across selected rows (Ctrl+D)"
+                        @onclick="HandleFillDownAsync">
+                    Fill Down
+                </button>
+            }
+
+            <button type="button"
+                    class="ez-btn ez-btn-xs"
+                    disabled="@(Rows.Count == 0 || Columns.Count == 0)"
+                    title="Copy selected cells to clipboard as Excel-compatible TSV (Ctrl+C)"
+                    @onclick="HandleCopyButtonAsync">
+                Copy
+            </button>
+
+            @if (!IsReadOnly)
+            {
+                <button type="button"
+                        class="ez-btn ez-btn-xs"
+                        disabled="@(Columns.Count == 0)"
+                        title="Paste Excel/TSV/CSV data starting at the active cell (Ctrl+V)"
+                        @onclick="HandlePasteButtonAsync">
+                    Paste
+                </button>
+            }
+
+            @if (_draftErrors.Count > 0)
+            {
+                <button type="button"
+                        class="ez-btn ez-btn-xs ez-btn-warning"
+                        title="Discard invalid un-committed cell edits and revert to valid model values"
+                        @onclick="ClearDraftErrors">
+                    Revert Invalid (@_draftErrors.Count)
+                </button>
+            }
+
+            @if (ToolbarSuffix is not null)
+            {
+                <div class="ez-ss-custom-group">@ToolbarSuffix</div>
+            }
+        </div>
+    </div>
+
+    <div class="ez-ss-scroll-wrap" tabindex="0" @ref="_scrollEl">
+        @if (Rows.Count == 0 && IsReadOnly)
+        {
+            <div class="ez-ss-empty">@EmptyMessage</div>
+        }
+        else
+        {
+            <table class="ez-ss-table" role="grid" aria-label="@(Title ?? "Engineering data spreadsheet")">
+                <thead>
+                    <tr>
+                        <th class="ez-ss-gutter-th" title="Row index — click to select entire row">#</th>
+                        @for (int c = 0; c < Columns.Count; c++)
+                        {
+                            int colIdx = c;
+                            SpreadsheetColumn<TRow> col = Columns[colIdx];
+                            SpreadsheetUnitOption activeUnit = GetEffectiveUnit(col);
+                            IReadOnlyList<SpreadsheetUnitOption> unitOptions = col.UnitKind == SpreadsheetUnitKind.None
+                                ? []
+                                : SpreadsheetUnitCatalog.GetOptions(col.UnitKind);
+
+                            <th class="@(col.IsNumericAligned ? "is-num" : "") @(ActiveCol == colIdx ? "is-active-col" : "")"
+                                style="@(col.WidthCss is not null ? $"min-width:{col.WidthCss};" : null)"
+                                title="@col.Tooltip">
+                                <div class="ez-ss-th-inner">
+                                    <span class="ez-ss-th-label">@col.Header</span>
+                                    @if (col.UnitKind != SpreadsheetUnitKind.None && unitOptions.Count > 0)
+                                    {
+                                        <select class="ez-ss-unit-select"
+                                                aria-label="@($"{col.Header} display unit")"
+                                                title="@($"Unit for {col.Header}: {activeUnit.Symbol}. Select a unit to convert values live.")"
+                                                value="@activeUnit.Code"
+                                                @onchange="(e) => OnColumnUnitChanged(col.Key, e)">
+                                            @foreach (SpreadsheetUnitOption opt in unitOptions)
+                                            {
+                                                <option value="@opt.Code">@opt.Symbol</option>
+                                            }
+                                        </select>
+                                    }
+                                </div>
+                            </th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Rows.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="@(Columns.Count + 1)" class="ez-ss-empty-row">
+                                @EmptyMessage
+                            </td>
+                        </tr>
+                    }
+                    else if (_indexedRows.Count > VirtualizeThreshold)
+                    {
+                        <Virtualize Items="@_indexedRows" ItemSize="RowHeightPx" OverscanCount="15" Context="entry">
+                            @RenderRow(entry)
+                        </Virtualize>
+                    }
+                    else
+                    {
+                        @foreach (IndexedRow entry in _indexedRows)
+                        {
+                            @RenderRow(entry)
+                        }
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_feedbackMessage) || ActiveCellValidation is not null || _draftErrors.Count > 0)
+    {
+        <div class="ez-ss-footer">
+            @if (ActiveCellValidation is not null)
+            {
+                <span class="ez-ss-val-pill @(ActiveCellValidation.Severity == SpreadsheetValidationSeverity.Error ? "is-error" : "is-warning")">
+                    <strong>@(ActiveCellValidation.Severity == SpreadsheetValidationSeverity.Error ? "Error:" : "Warning:")</strong>
+                    @ActiveCellValidation.Message
+                </span>
+            }
+            else if (_draftErrors.Count > 0)
+            {
+                <span class="ez-ss-val-pill is-error">
+                    <strong>@_draftErrors.Count cell edit error(s):</strong>
+                    @_draftErrors.Values.First().Validation.Message
+                </span>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_feedbackMessage))
+            {
+                <span class="ez-ss-feedback @(_feedbackIsError ? "is-error" : "")">@_feedbackMessage</span>
+            }
+        </div>
+    }
+
+    @* HTML5 Datalists for foreign-key autocomplete columns while allowing free Excel paste *@
+    @foreach (SpreadsheetColumn<TRow> col in Columns)
+    {
+        if (col.UseDatalist && col.Kind == SpreadsheetCellKind.Text)
+        {
+            IReadOnlyList<SpreadsheetSelectOption> opts = col.ResolveOptions();
+            <datalist id="@GetDatalistId(col.Key)">
+                @foreach (SpreadsheetSelectOption opt in opts)
+                {
+                    <option value="@opt.Value">@opt.Label</option>
+                }
+            </datalist>
+        }
+    }
+</div>
+
+@code {
+    private const int RowHeightPx = 28;
+    private const int VirtualizeThreshold = 120;
+
+    private readonly string _gridInstanceId = Guid.NewGuid().ToString("N")[..8];
+    private readonly Dictionary<string, string> _columnUnitOverrides = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string RowKey, string ColKey), DraftCellError> _draftErrors = new();
+
+    private ElementReference _gridEl;
+    private ElementReference _scrollEl;
+    private IJSObjectReference? _jsModule;
+    private DotNetObjectReference<SpreadsheetGrid<TRow>>? _dotNetRef;
+
+    private UnitPreset? _lastUnitPreset;
+    private List<IndexedRow> _indexedRows = [];
+
+    private int _activeRow;
+    private int _activeCol;
+    private int _anchorRow;
+    private int _anchorCol;
+    private bool _isDraggingSelection;
+
+    private bool _isEditing;
+    private string _editBuffer = string.Empty;
+    private bool _pendingSelectAllOnEdit = true;
+    private PendingFocus _pendingFocus = PendingFocus.None;
+
+    private string? _feedbackMessage;
+    private bool _feedbackIsError;
+    private string _lastSyncedCopyText = string.Empty;
+
+    private enum PendingFocus { None, Cell, Editor }
+
+    private sealed record IndexedRow(int Index, TRow Row, string Key);
+    private sealed record DraftCellError(string RawText, SpreadsheetCellValidation Validation);
+
+    /// <summary>Gets or sets the rows displayed in the spreadsheet.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<TRow> Rows { get; set; } = [];
+
+    /// <summary>Gets or sets the ordered column definitions.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<SpreadsheetColumn<TRow>> Columns { get; set; } = [];
+
+    /// <summary>Gets or sets the selector returning a unique stable key per row.</summary>
+    [Parameter, EditorRequired] public Func<TRow, string> RowKeySelector { get; set; } = default!;
+
+    /// <summary>Gets or sets the active workspace unit system.</summary>
+    [Parameter, EditorRequired] public UnitSystem Units { get; set; } = UnitSystem.KipFt;
+
+    /// <summary>Gets or sets an optional header title displayed in the grid toolbar.</summary>
+    [Parameter] public string? Title { get; set; }
+
+    /// <summary>Gets or sets a hover description tooltip for the grid title.</summary>
+    [Parameter] public string? Description { get; set; }
+
+    /// <summary>Gets or sets whether the entire grid is read-only (e.g., analysis results).</summary>
+    [Parameter] public bool IsReadOnly { get; set; }
+
+    /// <summary>Gets or sets whether new rows may be appended via + Add Row or paste.</summary>
+    [Parameter] public bool AllowAddRow { get; set; } = true;
+
+    /// <summary>Gets or sets whether selected rows may be deleted.</summary>
+    [Parameter] public bool AllowDeleteRow { get; set; } = true;
+
+    /// <summary>Gets or sets whether Fill Down (Ctrl+D) is enabled.</summary>
+    [Parameter] public bool AllowFillDown { get; set; } = true;
+
+    /// <summary>Gets or sets the text of the Add Row button.</summary>
+    [Parameter] public string AddRowLabel { get; set; } = "+ Add Row";
+
+    /// <summary>Gets or sets the empty-state guidance message.</summary>
+    [Parameter] public string EmptyMessage { get; set; } = "No rows yet. Click + Add Row or paste directly from Excel (Ctrl+V).";
+
+    /// <summary>Gets or sets the externally highlighted row key (e.g., synced with 2D/3D viewport selection).</summary>
+    [Parameter] public string? SelectedRowKey { get; set; }
+
+    /// <summary>Gets or sets per-cell validation diagnostics keyed by <c>(RowKey, ColumnKey)</c>.</summary>
+    [Parameter] public IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation>? Validations { get; set; }
+
+    /// <summary>Invoked when a row is clicked or focused.</summary>
+    [Parameter] public EventCallback<TRow> OnRowActivated { get; set; }
+
+    /// <summary>Invoked when the user clicks + Add Row.</summary>
+    [Parameter] public EventCallback OnAddRowRequested { get; set; }
+
+    /// <summary>Invoked when the user deletes one or more selected rows.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<TRow>> OnDeleteRowsRequested { get; set; }
+
+    /// <summary>Invoked atomically when one or more cells are edited, filled down, cleared, or pasted.</summary>
+    [Parameter] public Func<SpreadsheetBatchEditRequest, Task<SpreadsheetBatchEditResult>>? OnApplyBatchAsync { get; set; }
+
+    /// <summary>Optional custom content rendered on the left side of the grid toolbar.</summary>
+    [Parameter] public RenderFragment? ToolbarPrefix { get; set; }
+
+    /// <summary>Optional custom content rendered on the right side of the grid toolbar.</summary>
+    [Parameter] public RenderFragment? ToolbarSuffix { get; set; }
+
+    private int ActiveRow => Rows.Count == 0 ? 0 : Math.Clamp(_activeRow, 0, Rows.Count - 1);
+    private int ActiveCol => Columns.Count == 0 ? 0 : Math.Clamp(_activeCol, 0, Columns.Count - 1);
+
+    private SpreadsheetCellRange CurrentRange => Rows.Count == 0 || Columns.Count == 0
+        ? new SpreadsheetCellRange(0, 0, 0, 0)
+        : new SpreadsheetCellRange(
+            Math.Clamp(_anchorRow, 0, Rows.Count - 1),
+            Math.Clamp(_anchorCol, 0, Columns.Count - 1),
+            ActiveRow,
+            ActiveCol);
+
+    private SpreadsheetCellValidation? ActiveCellValidation
+    {
+        get
+        {
+            if (Rows.Count == 0 || Columns.Count == 0)
+            {
+                return null;
+            }
+
+            IndexedRow entry = _indexedRows[ActiveRow];
+            string colKey = Columns[ActiveCol].Key;
+            return GetCellValidation(entry.Key, colKey);
+        }
+    }
+
+    private RenderFragment RenderRow(IndexedRow entry) => __builder =>
+    {
+        bool isRowSelected = !string.IsNullOrEmpty(SelectedRowKey) &&
+                             string.Equals(SelectedRowKey, entry.Key, StringComparison.Ordinal);
+        SpreadsheetCellRange range = CurrentRange;
+        bool isRowInSelection = Rows.Count > 0 && entry.Index >= range.TopRow && entry.Index <= range.BottomRow;
+
+        <tr @key="entry.Key" class="ez-ss-tr @(isRowSelected ? "is-row-selected" : "") @(isRowInSelection ? "is-row-in-range" : "")">
+            <td class="ez-ss-gutter-td ez-mono"
+                title="@($"Row {entry.Index + 1} ({entry.Key}) — click to select entire row")"
+                @onclick="(e) => OnRowGutterClickedAsync(entry.Index, e.ShiftKey)">
+                @(entry.Index + 1)
+            </td>
+
+            @for (int c = 0; c < Columns.Count; c++)
+            {
+                int colIdx = c;
+                SpreadsheetColumn<TRow> col = Columns[colIdx];
+                SpreadsheetUnitOption unitOpt = GetEffectiveUnit(col);
+                bool isCellActive = entry.Index == ActiveRow && colIdx == ActiveCol;
+                bool isInRange = range.Contains(entry.Index, colIdx);
+                bool cellReadOnly = IsReadOnly || col.IsEffectiveReadOnly(entry.Row);
+                bool isCellEditing = isCellActive && _isEditing && !cellReadOnly;
+
+                SpreadsheetCellValidation? validation = GetCellValidation(entry.Key, col.Key);
+                string displayValue = _draftErrors.TryGetValue((entry.Key, col.Key), out DraftCellError? draft)
+                    ? draft.RawText
+                    : col.FormatCell(entry.Row, unitOpt);
+
+                string tooltip = BuildCellTooltip(col, entry.Row, unitOpt, validation, cellReadOnly);
+                string cellClasses = BuildCellCssClasses(col, isCellActive, isInRange, cellReadOnly, isCellEditing, validation);
+
+                <td class="@cellClasses"
+                    title="@tooltip"
+                    @onmousedown="(e) => OnCellMouseDownAsync(entry.Index, colIdx, e)"
+                    @onmouseenter="() => OnCellMouseEnter(entry.Index, colIdx)"
+                    @ondblclick="() => OnCellDoubleClick(entry.Index, colIdx)">
+                    @if (col.Kind == SpreadsheetCellKind.Boolean)
+                    {
+                        bool checkedVal = col.GetBool?.Invoke(entry.Row) ?? false;
+                        <div class="ez-ss-cell-focus ez-ss-bool-wrap"
+                             tabindex="@(isCellActive ? 0 : -1)"
+                             data-ss-cell="@($"{entry.Index}:{colIdx}")">
+                            <input type="checkbox"
+                                   class="ez-ss-checkbox"
+                                   checked="@checkedVal"
+                                   disabled="@cellReadOnly"
+                                   aria-label="@($"{col.Header} for row {entry.Key}")"
+                                   @onclick:stopPropagation="true"
+                                   @onchange="(e) => OnBooleanCheckboxChangedAsync(entry.Index, colIdx, entry.Key, col, e)" />
+                        </div>
+                    }
+                    else if (isCellEditing && col.Kind == SpreadsheetCellKind.Select)
+                    {
+                        IReadOnlyList<SpreadsheetSelectOption> opts = col.ResolveOptions();
+                        <select class="ez-ss-cell-select"
+                                data-ss-editor="true"
+                                data-ss-editor-cell="@($"{entry.Index}:{colIdx}")"
+                                value="@_editBuffer"
+                                @onchange="OnSelectEditorChangedAsync"
+                                @onblur="CommitActiveEditAsync">
+                            @foreach (SpreadsheetSelectOption opt in opts)
+                            {
+                                <option value="@opt.Value">@opt.Label</option>
+                            }
+                        </select>
+                    }
+                    else if (isCellEditing)
+                    {
+                        <input class="ez-ss-cell-input @(col.IsNumericAligned ? "is-num ez-mono" : "")"
+                               data-ss-editor="true"
+                               data-ss-editor-cell="@($"{entry.Index}:{colIdx}")"
+                               list="@(col.UseDatalist && col.Kind == SpreadsheetCellKind.Text ? GetDatalistId(col.Key) : null)"
+                               value="@_editBuffer"
+                               @oninput="(e) => _editBuffer = e.Value?.ToString() ?? string.Empty"
+                               @onblur="CommitActiveEditAsync" />
+                    }
+                    else
+                    {
+                        <div class="ez-ss-cell-focus @(col.IsNumericAligned || col.Key == "Id" ? "ez-mono" : "") @(col.IsNumericAligned ? "is-num" : "")"
+                             tabindex="@(isCellActive ? 0 : -1)"
+                             data-ss-cell="@($"{entry.Index}:{colIdx}")">
+                            <span class="ez-ss-cell-text">@displayValue</span>
+                        </div>
+                    }
+                </td>
+            }
+        </tr>
+    };
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (_lastUnitPreset != Units.Preset)
+        {
+            _lastUnitPreset = Units.Preset;
+            _columnUnitOverrides.Clear();
+            if (_isEditing)
+            {
+                _isEditing = false;
+            }
+        }
+
+        _indexedRows = new List<IndexedRow>(Rows.Count);
+        var activeRowKeys = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < Rows.Count; i++)
+        {
+            TRow row = Rows[i];
+            string key = RowKeySelector(row);
+            _indexedRows.Add(new IndexedRow(i, row, key));
+            activeRowKeys.Add(key);
+        }
+
+        // Remove stale draft errors for rows that no longer exist.
+        if (_draftErrors.Count > 0)
+        {
+            List<(string, string)> staleKeys = _draftErrors.Keys
+                .Where(k => !activeRowKeys.Contains(k.RowKey))
+                .ToList();
+            foreach ((string, string) k in staleKeys)
+            {
+                _draftErrors.Remove(k);
+            }
+        }
+
+        if (Rows.Count == 0)
+        {
+            _activeRow = 0;
+            _anchorRow = 0;
+            _isEditing = false;
+        }
+        else
+        {
+            _activeRow = Math.Clamp(_activeRow, 0, Rows.Count - 1);
+            _anchorRow = Math.Clamp(_anchorRow, 0, Rows.Count - 1);
+        }
+
+        if (Columns.Count == 0)
+        {
+            _activeCol = 0;
+            _anchorCol = 0;
+            _isEditing = false;
+        }
+        else
+        {
+            _activeCol = Math.Clamp(_activeCol, 0, Columns.Count - 1);
+            _anchorCol = Math.Clamp(_anchorCol, 0, Columns.Count - 1);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/spreadsheetInterop.js");
+            _dotNetRef = DotNetObjectReference.Create(this);
+            await _jsModule.InvokeVoidAsync("registerGrid", _gridEl, _dotNetRef);
+        }
+
+        if (_jsModule is null)
+        {
+            return;
+        }
+
+        string copyText = BuildSelectionTsv();
+        if (!string.Equals(copyText, _lastSyncedCopyText, StringComparison.Ordinal))
+        {
+            _lastSyncedCopyText = copyText;
+            await _jsModule.InvokeVoidAsync("setCachedCopyText", _gridEl, copyText);
+        }
+
+        if (_pendingFocus == PendingFocus.Editor)
+        {
+            _pendingFocus = PendingFocus.None;
+            await _jsModule.InvokeVoidAsync("focusEditor", _gridEl, ActiveRow, ActiveCol, _pendingSelectAllOnEdit);
+        }
+        else if (_pendingFocus == PendingFocus.Cell)
+        {
+            _pendingFocus = PendingFocus.None;
+            await _jsModule.InvokeVoidAsync("focusCell", _gridEl, _scrollEl, ActiveRow, ActiveCol, RowHeightPx);
+        }
+    }
+
+    /// <summary>Handles Navigation Mode keydown events forwarded from JS interop.</summary>
+    [JSInvokable]
+    public async Task HandleGridKeyDownAsync(string key, bool shiftKey, bool ctrlKey, bool altKey)
+    {
+        if (Rows.Count == 0 || Columns.Count == 0)
+        {
+            return;
+        }
+
+        if (ctrlKey && !altKey)
+        {
+            if (string.Equals(key, "a", StringComparison.OrdinalIgnoreCase))
+            {
+                _anchorRow = 0;
+                _anchorCol = 0;
+                _activeRow = Rows.Count - 1;
+                _activeCol = Columns.Count - 1;
+                StateHasChanged();
+                return;
+            }
+
+            if (string.Equals(key, "d", StringComparison.OrdinalIgnoreCase))
+            {
+                await HandleFillDownAsync();
+                return;
+            }
+        }
+
+        switch (key)
+        {
+            case "ArrowUp":
+            case "ArrowDown":
+            case "ArrowLeft":
+            case "ArrowRight":
+            case "Home":
+            case "End":
+            case "PageUp":
+            case "PageDown":
+                {
+                    SpreadsheetCellCoord next = SpreadsheetNavigationHelper.MoveCursor(
+                        ActiveRow, ActiveCol, Rows.Count, Columns.Count, key, shiftKey, ctrlKey);
+                    await MoveActiveCellAsync(next.Row, next.Col, keepAnchor: shiftKey, focusDom: true);
+                    break;
+                }
+
+            case "Tab":
+                {
+                    SpreadsheetCellCoord next = SpreadsheetNavigationHelper.MoveCursor(
+                        ActiveRow, ActiveCol, Rows.Count, Columns.Count, "Tab", shiftKey, ctrlKey: false);
+                    await MoveActiveCellAsync(next.Row, next.Col, keepAnchor: false, focusDom: true);
+                    break;
+                }
+
+            case "Enter":
+                {
+                    SpreadsheetColumn<TRow> col = Columns[ActiveCol];
+                    TRow row = Rows[ActiveRow];
+                    if (!IsReadOnly && !col.IsEffectiveReadOnly(row))
+                    {
+                        if (col.Kind == SpreadsheetCellKind.Boolean)
+                        {
+                            await ToggleBooleanCellAsync(ActiveRow, _indexedRows[ActiveRow].Key, col);
+                        }
+                        else
+                        {
+                            BeginEditActiveCell(initialText: null, selectAll: true);
+                        }
+                    }
+                    else
+                    {
+                        SpreadsheetCellCoord next = SpreadsheetNavigationHelper.MoveCursor(
+                            ActiveRow, ActiveCol, Rows.Count, Columns.Count, "Enter", shiftKey, ctrlKey: false);
+                        await MoveActiveCellAsync(next.Row, next.Col, keepAnchor: false, focusDom: true);
+                    }
+
+                    break;
+                }
+
+            case "F2":
+                BeginEditActiveCell(initialText: null, selectAll: true);
+                break;
+
+            case " ":
+                {
+                    SpreadsheetColumn<TRow> col = Columns[ActiveCol];
+                    TRow row = Rows[ActiveRow];
+                    if (col.Kind == SpreadsheetCellKind.Boolean && !IsReadOnly && !col.IsEffectiveReadOnly(row))
+                    {
+                        await ToggleBooleanCellAsync(ActiveRow, _indexedRows[ActiveRow].Key, col);
+                    }
+
+                    break;
+                }
+
+            case "Delete":
+            case "Backspace":
+                if (!IsReadOnly)
+                {
+                    await ClearSelectedCellsAsync();
+                }
+
+                break;
+
+            default:
+                if (key.Length == 1 && !ctrlKey && !altKey)
+                {
+                    BeginEditActiveCell(initialText: key, selectAll: false);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>Handles Edit Mode keydown events forwarded from JS interop.</summary>
+    [JSInvokable]
+    public async Task HandleEditorKeyDownAsync(string key, bool shiftKey, bool ctrlKey, string currentValue)
+    {
+        if (!_isEditing)
+        {
+            return;
+        }
+
+        _editBuffer = currentValue;
+
+        if (key == "Escape")
+        {
+            _isEditing = false;
+            _pendingFocus = PendingFocus.Cell;
+            StateHasChanged();
+            return;
+        }
+
+        await CommitActiveEditAsync();
+
+        string navKey = key switch
+        {
+            "Tab" => "Tab",
+            "Enter" => "Enter",
+            "ArrowUp" => "ArrowUp",
+            "ArrowDown" => "ArrowDown",
+            _ => string.Empty,
+        };
+
+        if (!string.IsNullOrEmpty(navKey) && Rows.Count > 0 && Columns.Count > 0)
+        {
+            SpreadsheetCellCoord next = SpreadsheetNavigationHelper.MoveCursor(
+                ActiveRow, ActiveCol, Rows.Count, Columns.Count, navKey, shiftKey, ctrlKey: false);
+            await MoveActiveCellAsync(next.Row, next.Col, keepAnchor: false, focusDom: true);
+        }
+        else
+        {
+            _pendingFocus = PendingFocus.Cell;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Handles multi-cell TSV/CSV paste text forwarded from JS interop.</summary>
+    [JSInvokable]
+    public async Task HandlePasteTextAsync(string clipboardText)
+    {
+        if (IsReadOnly || OnApplyBatchAsync is null || Columns.Count == 0)
+        {
+            return;
+        }
+
+        _isEditing = false;
+        IReadOnlyList<IReadOnlyList<string>> matrix = SpreadsheetClipboardCodec.ParseDelimitedGrid(clipboardText);
+        if (matrix.Count == 0)
+        {
+            SetFeedback("Clipboard is empty or contains no tabular cells.", isError: false);
+            return;
+        }
+
+        int startRow = Rows.Count == 0 ? 0 : ActiveRow;
+        int startCol = ActiveCol;
+
+        // If pasting a single cell value into a multi-cell range, fill the entire selected range (Excel behavior).
+        SpreadsheetCellRange range = CurrentRange;
+        List<SpreadsheetCellEdit> edits = [];
+        int skippedReadOnly = 0;
+
+        if (matrix.Count == 1 && matrix[0].Count == 1 && !range.IsSingleCell && Rows.Count > 0)
+        {
+            string val = matrix[0][0];
+            for (int r = range.TopRow; r <= range.BottomRow; r++)
+            {
+                for (int c = range.LeftCol; c <= range.RightCol; c++)
+                {
+                    SpreadsheetColumn<TRow> col = Columns[c];
+                    if (col.IsEffectiveReadOnly(Rows[r]))
+                    {
+                        skippedReadOnly++;
+                        continue;
+                    }
+
+                    edits.Add(new SpreadsheetCellEdit(r, _indexedRows[r].Key, col.Key, val, GetEffectiveUnit(col)));
+                }
+            }
+        }
+        else
+        {
+            for (int dr = 0; dr < matrix.Count; dr++)
+            {
+                int targetRow = startRow + dr;
+                if (targetRow >= Rows.Count && !AllowAddRow)
+                {
+                    break;
+                }
+
+                string? rowKey = targetRow < Rows.Count ? _indexedRows[targetRow].Key : null;
+                IReadOnlyList<string> rowCells = matrix[dr];
+
+                for (int dc = 0; dc < rowCells.Count; dc++)
+                {
+                    int targetCol = startCol + dc;
+                    if (targetCol >= Columns.Count)
+                    {
+                        break;
+                    }
+
+                    SpreadsheetColumn<TRow> col = Columns[targetCol];
+                    if (col.IsReadOnly || (targetRow < Rows.Count && col.IsEffectiveReadOnly(Rows[targetRow])))
+                    {
+                        skippedReadOnly++;
+                        continue;
+                    }
+
+                    edits.Add(new SpreadsheetCellEdit(targetRow, rowKey, col.Key, rowCells[dc], GetEffectiveUnit(col)));
+                }
+            }
+        }
+
+        if (edits.Count == 0)
+        {
+            SetFeedback(
+                skippedReadOnly > 0
+                    ? "Target cells are read-only; no editable cells updated."
+                    : "No cells matched paste bounds.",
+                isError: false);
+            return;
+        }
+
+        await ExecuteBatchEditsAsync($"Paste {edits.Count} cell(s)", edits);
+        _pendingFocus = PendingFocus.Cell;
+    }
+
+    /// <summary>Updates status feedback after native copy succeeds.</summary>
+    [JSInvokable]
+    public void NotifySelectionCopied()
+    {
+        SpreadsheetCellRange range = CurrentRange;
+        SetFeedback($"Copied {range.RowCount}×{range.ColCount} range to clipboard (Excel TSV).", isError: false);
+        StateHasChanged();
+    }
+
+    /// <summary>Ends mouse drag range selection.</summary>
+    [JSInvokable]
+    public void EndRangeDrag()
+    {
+        _isDraggingSelection = false;
+    }
+
+    private async Task OnRowGutterClickedAsync(int rowIndex, bool shiftKey)
+    {
+        if (Rows.Count == 0 || Columns.Count == 0)
+        {
+            return;
+        }
+
+        await CommitActiveEditIfNeededAsync();
+        if (shiftKey)
+        {
+            _anchorCol = 0;
+            _activeRow = rowIndex;
+            _activeCol = Columns.Count - 1;
+        }
+        else
+        {
+            _anchorRow = rowIndex;
+            _anchorCol = 0;
+            _activeRow = rowIndex;
+            _activeCol = Columns.Count - 1;
+        }
+
+        _pendingFocus = PendingFocus.Cell;
+        await NotifyRowActivatedAsync(rowIndex);
+    }
+
+    private async Task OnCellMouseDownAsync(int rowIndex, int colIndex, MouseEventArgs e)
+    {
+        if (Rows.Count == 0 || Columns.Count == 0)
+        {
+            return;
+        }
+
+        bool wasSameActiveCell = rowIndex == ActiveRow && colIndex == ActiveCol;
+        if (_isEditing && !wasSameActiveCell)
+        {
+            await CommitActiveEditAsync();
+        }
+
+        if (e.ShiftKey)
+        {
+            _activeRow = rowIndex;
+            _activeCol = colIndex;
+            _isDraggingSelection = true;
+            _pendingFocus = PendingFocus.Cell;
+            await NotifyRowActivatedAsync(rowIndex);
+            return;
+        }
+
+        _anchorRow = rowIndex;
+        _anchorCol = colIndex;
+        _activeRow = rowIndex;
+        _activeCol = colIndex;
+        _isDraggingSelection = true;
+
+        SpreadsheetColumn<TRow> col = Columns[colIndex];
+        TRow row = Rows[rowIndex];
+        bool cellReadOnly = IsReadOnly || col.IsEffectiveReadOnly(row);
+
+        // Single-click Select columns or second-click on already active text/number cell opens editor smoothly.
+        if (!cellReadOnly && (col.Kind == SpreadsheetCellKind.Select || wasSameActiveCell))
+        {
+            if (col.Kind != SpreadsheetCellKind.Boolean)
+            {
+                BeginEditActiveCell(initialText: null, selectAll: true);
+                _isDraggingSelection = false;
+            }
+        }
+        else
+        {
+            _pendingFocus = PendingFocus.Cell;
+        }
+
+        await NotifyRowActivatedAsync(rowIndex);
+    }
+
+    private void OnCellMouseEnter(int rowIndex, int colIndex)
+    {
+        if (!_isDraggingSelection || _isEditing)
+        {
+            return;
+        }
+
+        if (_activeRow != rowIndex || _activeCol != colIndex)
+        {
+            _activeRow = rowIndex;
+            _activeCol = colIndex;
+            StateHasChanged();
+        }
+    }
+
+    private void OnCellDoubleClick(int rowIndex, int colIndex)
+    {
+        if (Rows.Count == 0 || Columns.Count == 0)
+        {
+            return;
+        }
+
+        _anchorRow = rowIndex;
+        _anchorCol = colIndex;
+        _activeRow = rowIndex;
+        _activeCol = colIndex;
+
+        SpreadsheetColumn<TRow> col = Columns[colIndex];
+        if (col.Kind != SpreadsheetCellKind.Boolean && !IsReadOnly && !col.IsEffectiveReadOnly(Rows[rowIndex]))
+        {
+            BeginEditActiveCell(initialText: null, selectAll: true);
+        }
+    }
+
+    private async Task OnBooleanCheckboxChangedAsync(
+        int rowIndex,
+        int colIndex,
+        string rowKey,
+        SpreadsheetColumn<TRow> col,
+        ChangeEventArgs e)
+    {
+        if (IsReadOnly || col.IsEffectiveReadOnly(Rows[rowIndex]) || OnApplyBatchAsync is null)
+        {
+            return;
+        }
+
+        bool next = e.Value is bool b ? b : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        _activeRow = rowIndex;
+        _anchorRow = rowIndex;
+        _activeCol = colIndex;
+        _anchorCol = colIndex;
+
+        await ExecuteBatchEditsAsync(
+            $"Toggle {col.Header}",
+            [new SpreadsheetCellEdit(rowIndex, rowKey, col.Key, next ? "TRUE" : "FALSE", GetEffectiveUnit(col))]);
+        await NotifyRowActivatedAsync(rowIndex);
+    }
+
+    private Task ToggleBooleanCellAsync(int rowIndex, string rowKey, SpreadsheetColumn<TRow> col)
+    {
+        bool current = col.GetBool?.Invoke(Rows[rowIndex]) ?? false;
+        return ExecuteBatchEditsAsync(
+            $"Toggle {col.Header}",
+            [new SpreadsheetCellEdit(rowIndex, rowKey, col.Key, !current ? "TRUE" : "FALSE", GetEffectiveUnit(col))]);
+    }
+
+    private async Task OnSelectEditorChangedAsync(ChangeEventArgs e)
+    {
+        _editBuffer = e.Value?.ToString() ?? string.Empty;
+        await CommitActiveEditAsync();
+        _pendingFocus = PendingFocus.Cell;
+    }
+
+    private void BeginEditActiveCell(string? initialText, bool selectAll)
+    {
+        if (Rows.Count == 0 || Columns.Count == 0 || IsReadOnly)
+        {
+            return;
+        }
+
+        SpreadsheetColumn<TRow> col = Columns[ActiveCol];
+        TRow row = Rows[ActiveRow];
+        if (col.IsEffectiveReadOnly(row) || col.Kind == SpreadsheetCellKind.Boolean)
+        {
+            return;
+        }
+
+        string rowKey = _indexedRows[ActiveRow].Key;
+        SpreadsheetUnitOption unitOpt = GetEffectiveUnit(col);
+
+        if (initialText is not null)
+        {
+            _editBuffer = initialText;
+            _pendingSelectAllOnEdit = false;
+        }
+        else if (_draftErrors.TryGetValue((rowKey, col.Key), out DraftCellError? draft))
+        {
+            _editBuffer = draft.RawText;
+            _pendingSelectAllOnEdit = selectAll;
+        }
+        else
+        {
+            _editBuffer = col.FormatForEditor(row, unitOpt);
+            _pendingSelectAllOnEdit = selectAll;
+        }
+
+        _isEditing = true;
+        _pendingFocus = PendingFocus.Editor;
+        StateHasChanged();
+    }
+
+    private async Task CommitActiveEditIfNeededAsync()
+    {
+        if (_isEditing)
+        {
+            await CommitActiveEditAsync();
+        }
+    }
+
+    private async Task CommitActiveEditAsync()
+    {
+        if (!_isEditing)
+        {
+            return;
+        }
+
+        _isEditing = false;
+        if (Rows.Count == 0 || Columns.Count == 0 || OnApplyBatchAsync is null)
+        {
+            return;
+        }
+
+        int rowIdx = ActiveRow;
+        int colIdx = ActiveCol;
+        IndexedRow entry = _indexedRows[rowIdx];
+        SpreadsheetColumn<TRow> col = Columns[colIdx];
+        SpreadsheetUnitOption unitOpt = GetEffectiveUnit(col);
+
+        // Skip round-trip command when value did not change and there was no pending draft error.
+        string originalEditorText = col.FormatForEditor(entry.Row, unitOpt);
+        string originalDisplayText = col.FormatCell(entry.Row, unitOpt);
+        bool hadDraftError = _draftErrors.ContainsKey((entry.Key, col.Key));
+        if (!hadDraftError &&
+            (string.Equals(_editBuffer, originalEditorText, StringComparison.Ordinal) ||
+             string.Equals(_editBuffer, originalDisplayText, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        await ExecuteBatchEditsAsync(
+            $"Edit {col.Header}",
+            [new SpreadsheetCellEdit(rowIdx, entry.Key, col.Key, _editBuffer, unitOpt)]);
+    }
+
+    private async Task ClearSelectedCellsAsync()
+    {
+        if (Rows.Count == 0 || Columns.Count == 0 || OnApplyBatchAsync is null)
+        {
+            return;
+        }
+
+        SpreadsheetCellRange range = CurrentRange;
+        var edits = new List<SpreadsheetCellEdit>();
+        for (int r = range.TopRow; r <= range.BottomRow; r++)
+        {
+            for (int c = range.LeftCol; c <= range.RightCol; c++)
+            {
+                SpreadsheetColumn<TRow> col = Columns[c];
+                if (col.IsEffectiveReadOnly(Rows[r]))
+                {
+                    continue;
+                }
+
+                string clearValue = col.Kind switch
+                {
+                    SpreadsheetCellKind.Boolean => "FALSE",
+                    SpreadsheetCellKind.Number or SpreadsheetCellKind.Integer => "0",
+                    _ => string.Empty,
+                };
+                edits.Add(new SpreadsheetCellEdit(r, _indexedRows[r].Key, col.Key, clearValue, GetEffectiveUnit(col)));
+            }
+        }
+
+        if (edits.Count > 0)
+        {
+            await ExecuteBatchEditsAsync($"Clear {edits.Count} cell(s)", edits);
+        }
+    }
+
+    private async Task HandleFillDownAsync()
+    {
+        if (IsReadOnly || !AllowFillDown || Rows.Count < 2 || Columns.Count == 0 || OnApplyBatchAsync is null)
+        {
+            return;
+        }
+
+        await CommitActiveEditIfNeededAsync();
+        SpreadsheetCellRange range = CurrentRange;
+        int sourceRow = range.RowCount > 1 ? range.TopRow : Math.Max(0, ActiveRow - 1);
+        int startTargetRow = range.RowCount > 1 ? range.TopRow + 1 : ActiveRow;
+        int endTargetRow = range.BottomRow;
+
+        if (sourceRow == endTargetRow)
+        {
+            SetFeedback("Select multiple rows (Shift+Arrow/drag) or select a row below Row 1 to Fill Down.", isError: false);
+            return;
+        }
+
+        var edits = new List<SpreadsheetCellEdit>();
+        for (int c = range.LeftCol; c <= range.RightCol; c++)
+        {
+            SpreadsheetColumn<TRow> col = Columns[c];
+            if (col.IsReadOnly)
+            {
+                continue;
+            }
+
+            SpreadsheetUnitOption unitOpt = GetEffectiveUnit(col);
+            string sourceVal = col.FormatForEditor(Rows[sourceRow], unitOpt);
+
+            for (int r = startTargetRow; r <= endTargetRow; r++)
+            {
+                if (col.IsEffectiveReadOnly(Rows[r]))
+                {
+                    continue;
+                }
+
+                edits.Add(new SpreadsheetCellEdit(r, _indexedRows[r].Key, col.Key, sourceVal, unitOpt));
+            }
+        }
+
+        if (edits.Count > 0)
+        {
+            await ExecuteBatchEditsAsync($"Fill down {edits.Count} cell(s)", edits);
+            _pendingFocus = PendingFocus.Cell;
+        }
+    }
+
+    private async Task HandleAddRowAsync()
+    {
+        await CommitActiveEditIfNeededAsync();
+        await OnAddRowRequested.InvokeAsync();
+
+        if (Rows.Count > 0)
+        {
+            _activeRow = Rows.Count - 1;
+            _anchorRow = _activeRow;
+            _activeCol = 0;
+            _anchorCol = 0;
+            _pendingFocus = PendingFocus.Cell;
+        }
+    }
+
+    private async Task HandleDeleteSelectedRowsAsync()
+    {
+        if (Rows.Count == 0)
+        {
+            return;
+        }
+
+        await CommitActiveEditIfNeededAsync();
+        SpreadsheetCellRange range = CurrentRange;
+        var targets = new List<TRow>();
+        for (int r = range.TopRow; r <= range.BottomRow; r++)
+        {
+            targets.Add(Rows[r]);
+        }
+
+        await OnDeleteRowsRequested.InvokeAsync(targets);
+        _activeRow = Math.Clamp(range.TopRow, 0, Math.Max(0, Rows.Count - 1));
+        _anchorRow = _activeRow;
+        _pendingFocus = PendingFocus.Cell;
+    }
+
+    private async Task HandleCopyButtonAsync()
+    {
+        if (Rows.Count == 0 || Columns.Count == 0 || _jsModule is null)
+        {
+            return;
+        }
+
+        string tsv = BuildSelectionTsv();
+        try
+        {
+            bool copied = await _jsModule.InvokeAsync<bool>("writeClipboardText", tsv);
+            if (copied)
+            {
+                NotifySelectionCopied();
+            }
+            else
+            {
+                SetFeedback("Clipboard API unavailable; press Ctrl+C directly on the grid.", isError: false);
+            }
+        }
+        catch (JSException)
+        {
+            SetFeedback("Clipboard write blocked by browser; press Ctrl+C on the grid.", isError: false);
+        }
+    }
+
+    private async Task HandlePasteButtonAsync()
+    {
+        if (_jsModule is null || IsReadOnly)
+        {
+            return;
+        }
+
+        try
+        {
+            string? text = await _jsModule.InvokeAsync<string?>("readClipboardText");
+            if (text is null)
+            {
+                SetFeedback("Press Ctrl+V inside the grid to paste from Excel/CSV.", isError: false);
+                return;
+            }
+
+            await HandlePasteTextAsync(text);
+        }
+        catch (JSException)
+        {
+            SetFeedback("Browser blocked direct clipboard read — click any cell and press Ctrl+V to paste from Excel.", isError: false);
+        }
+    }
+
+    private async Task ExecuteBatchEditsAsync(string actionLabel, IReadOnlyList<SpreadsheetCellEdit> edits)
+    {
+        if (OnApplyBatchAsync is null)
+        {
+            return;
+        }
+
+        // Clear existing draft errors for targeted cells before re-applying.
+        foreach (SpreadsheetCellEdit edit in edits)
+        {
+            if (edit.RowKey is not null)
+            {
+                _draftErrors.Remove((edit.RowKey, edit.ColumnKey));
+            }
+        }
+
+        SpreadsheetBatchEditResult result = await OnApplyBatchAsync(new SpreadsheetBatchEditRequest(actionLabel, edits));
+
+        if (result.CellErrors.Count > 0)
+        {
+            foreach (SpreadsheetCellEdit edit in edits)
+            {
+                if (result.CellErrors.TryGetValue((edit.RowIndex, edit.ColumnKey), out string? errorMsg))
+                {
+                    if (edit.RowIndex >= 0 && edit.RowIndex < _indexedRows.Count)
+                    {
+                        string key = _indexedRows[edit.RowIndex].Key;
+                        _draftErrors[(key, edit.ColumnKey)] = new DraftCellError(
+                            edit.RawText,
+                            new SpreadsheetCellValidation(SpreadsheetValidationSeverity.Error, errorMsg));
+                    }
+                }
+            }
+        }
+
+        if (result.HasErrors)
+        {
+            SetFeedback(
+                result.SummaryMessage ?? $"{result.CellErrors.Count} cell(s) failed validation; inspect highlighted cells.",
+                isError: true);
+        }
+        else
+        {
+            SetFeedback($"{actionLabel} applied.", isError: false);
+        }
+    }
+
+    private void ClearDraftErrors()
+    {
+        _draftErrors.Clear();
+        SetFeedback("Reverted un-committed invalid cells.", isError: false);
+    }
+
+    private string BuildSelectionTsv()
+    {
+        if (Rows.Count == 0 || Columns.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        SpreadsheetCellRange range = CurrentRange;
+        var matrix = new List<IReadOnlyList<string>>(range.RowCount);
+        for (int r = range.TopRow; r <= range.BottomRow; r++)
+        {
+            var rowText = new List<string>(range.ColCount);
+            TRow row = Rows[r];
+            for (int c = range.LeftCol; c <= range.RightCol; c++)
+            {
+                SpreadsheetColumn<TRow> col = Columns[c];
+                rowText.Add(col.FormatCell(row, GetEffectiveUnit(col)));
+            }
+
+            matrix.Add(rowText);
+        }
+
+        return SpreadsheetClipboardCodec.FormatTsv(matrix);
+    }
+
+    private async Task MoveActiveCellAsync(int row, int col, bool keepAnchor, bool focusDom)
+    {
+        if (Rows.Count == 0 || Columns.Count == 0)
+        {
+            return;
+        }
+
+        int clampedRow = Math.Clamp(row, 0, Rows.Count - 1);
+        int clampedCol = Math.Clamp(col, 0, Columns.Count - 1);
+        bool rowChanged = clampedRow != _activeRow;
+
+        _activeRow = clampedRow;
+        _activeCol = clampedCol;
+        if (!keepAnchor)
+        {
+            _anchorRow = clampedRow;
+            _anchorCol = clampedCol;
+        }
+
+        if (focusDom)
+        {
+            _pendingFocus = PendingFocus.Cell;
+        }
+
+        if (rowChanged)
+        {
+            await NotifyRowActivatedAsync(clampedRow);
+        }
+
+        StateHasChanged();
+    }
+
+    private Task NotifyRowActivatedAsync(int rowIndex)
+    {
+        if (rowIndex >= 0 && rowIndex < Rows.Count && OnRowActivated.HasDelegate)
+        {
+            return OnRowActivated.InvokeAsync(Rows[rowIndex]);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void OnColumnUnitChanged(string colKey, ChangeEventArgs e)
+    {
+        string? code = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            _columnUnitOverrides.Remove(colKey);
+        }
+        else
+        {
+            _columnUnitOverrides[colKey] = code;
+        }
+
+        _isEditing = false;
+        SetFeedback($"Converted column '{colKey}' display units to {code}.", isError: false);
+    }
+
+    private SpreadsheetUnitOption GetEffectiveUnit(SpreadsheetColumn<TRow> col)
+    {
+        _columnUnitOverrides.TryGetValue(col.Key, out string? overrideCode);
+        return SpreadsheetUnitCatalog.ResolveOption(col.UnitKind, Units, overrideCode);
+    }
+
+    private SpreadsheetCellValidation? GetCellValidation(string rowKey, string colKey)
+    {
+        if (_draftErrors.TryGetValue((rowKey, colKey), out DraftCellError? draft))
+        {
+            return draft.Validation;
+        }
+
+        if (Validations is not null && Validations.TryGetValue((rowKey, colKey), out SpreadsheetCellValidation? val))
+        {
+            return val;
+        }
+
+        return null;
+    }
+
+    private string BuildCellTooltip(
+        SpreadsheetColumn<TRow> col,
+        TRow row,
+        SpreadsheetUnitOption unitOpt,
+        SpreadsheetCellValidation? validation,
+        bool readOnly)
+    {
+        string baseTip = col.GetCellTooltip?.Invoke(row) ?? col.Tooltip;
+        string unitSuffix = col.UnitKind == SpreadsheetUnitKind.None || string.IsNullOrEmpty(unitOpt.Symbol)
+            ? string.Empty
+            : $" [{unitOpt.Symbol}]";
+        string roSuffix = readOnly ? " (read-only)" : string.Empty;
+
+        if (validation is null)
+        {
+            return $"{col.Header}{unitSuffix}{roSuffix}: {baseTip}";
+        }
+
+        string prefix = validation.Severity == SpreadsheetValidationSeverity.Error ? "[ERROR]" : "[WARNING]";
+        return $"{prefix} {validation.Message}\n{col.Header}{unitSuffix}{roSuffix}: {baseTip}";
+    }
+
+    private static string BuildCellCssClasses(
+        SpreadsheetColumn<TRow> col,
+        bool isActive,
+        bool isInRange,
+        bool isReadOnly,
+        bool isEditing,
+        SpreadsheetCellValidation? validation)
+    {
+        var parts = new List<string>(6) { "ez-ss-td" };
+        if (isActive) parts.Add("is-active");
+        if (isInRange) parts.Add("is-in-range");
+        if (isReadOnly) parts.Add("is-readonly");
+        if (isEditing) parts.Add("is-editing");
+        if (col.Kind == SpreadsheetCellKind.Boolean) parts.Add("is-bool");
+        if (validation is not null)
+        {
+            parts.Add(validation.Severity == SpreadsheetValidationSeverity.Error ? "is-error" : "is-warning");
+        }
+
+        return string.Join(" ", parts);
+    }
+
+    private string GetDatalistId(string colKey) => $"ez-ss-dl-{_gridInstanceId}-{colKey}";
+
+    private void SetFeedback(string message, bool isError)
+    {
+        _feedbackMessage = message;
+        _feedbackIsError = isError;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (_jsModule is not null)
+        {
+            try
+            {
+                await _jsModule.InvokeVoidAsync("unregisterGrid", _gridEl);
+                await _jsModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // Ignore during circuit/page teardown.
+            }
+            catch (JSException)
+            {
+                // Ignore if element is already unmounted.
+            }
+        }
+
+        _dotNetRef?.Dispose();
+    }
+}

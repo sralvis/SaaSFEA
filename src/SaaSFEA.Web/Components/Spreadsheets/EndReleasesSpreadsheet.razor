@@ -1,0 +1,164 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="FrameMember"
+                 Title="Member End Releases &amp; Rigid Offsets"
+                 Description="Checked = local DOF released (pinned/free) at I-end or J-end, plus non-negative centerline rigid end offsets."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="m => m.Id"
+                 Units="State.ActiveUnits"
+                 SelectedRowKey="@State.SelectedMemberId"
+                 Validations="Validations"
+                 AllowAddRow="false"
+                 AllowDeleteRow="false"
+                 EmptyMessage="No members in model. Add members in the Members tab to configure end releases and rigid offsets."
+                 OnRowActivated="m => State.SelectMember(m.Id)"
+                 OnApplyBatchAsync="ApplyBatchAsync">
+    <ToolbarPrefix>
+        <button type="button" class="ez-btn ez-btn-xs" disabled="@(Rows.Count == 0)"
+                title="Reset all member ends to fully fixed (no releases)"
+                @onclick="() => ApplyPresetToAll(EndReleases.Fixed, EndReleases.Fixed, nameof(EndReleases.Fixed))">
+            All Fixed
+        </button>
+        <button type="button" class="ez-btn ez-btn-xs" disabled="@(Rows.Count == 0)"
+                title="Release My &amp; Mz bending moments at both I and J ends on all Frame members"
+                @onclick="() => ApplyPresetToAll(EndReleases.PinnedMoments, EndReleases.PinnedMoments, nameof(EndReleases.PinnedMoments))">
+            Pin-Pin (My, Mz)
+        </button>
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> ReleasePresetOptions =
+        Enum.GetValues<SpreadsheetStructureMutator.EndReleasePresetKind>()
+            .Select(p => new SpreadsheetSelectOption(p.ToString(), p.ToString()))
+            .ToList();
+
+    private IReadOnlyList<FrameMember> Rows =>
+        State.CurrentModel.Members.Values.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> Validations =>
+        SpreadsheetValidationHelper.ForEndReleases(State.CurrentModel, State.ValidationResult, State.Dimension);
+
+    private IReadOnlyList<SpreadsheetColumn<FrameMember>> Columns =>
+    [
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "Id",
+            Header = "Member",
+            Tooltip = "Member identifier (add/delete members in the Members tab)",
+            Kind = SpreadsheetCellKind.Text,
+            IsReadOnly = true,
+            WidthCss = "84px",
+            GetText = m => m.Id,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "MemberType",
+            Header = "Type",
+            Tooltip = "Frame or Truss element type",
+            Kind = SpreadsheetCellKind.Text,
+            IsReadOnly = true,
+            WidthCss = "68px",
+            GetText = m => m.MemberType.ToString(),
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "I_Preset",
+            Header = "I-Preset",
+            Tooltip = "Quick end-release preset for Start (I) end",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = ReleasePresetOptions,
+            WidthCss = "112px",
+            GetText = m => SpreadsheetStructureMutator.GetReleasePreset(m.StartReleases).ToString(),
+        },
+        RelCol("I_Fx", "I-Fx", "Release local axial force Fx at I-end (checked = released)", m => m.StartReleases.ReleaseFx),
+        RelCol("I_Fy", "I-Fy", "Release local Y shear Fy at I-end", m => m.StartReleases.ReleaseFy),
+        RelCol("I_Fz", "I-Fz", "Release local Z shear Fz at I-end", m => m.StartReleases.ReleaseFz),
+        RelCol("I_Mx", "I-Mx", "Release local torsion Mx at I-end", m => m.StartReleases.ReleaseMx),
+        RelCol("I_My", "I-My", "Release local Y bending moment My at I-end", m => m.StartReleases.ReleaseMy),
+        RelCol("I_Mz", "I-Mz", "Release local Z bending moment Mz at I-end", m => m.StartReleases.ReleaseMz),
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "J_Preset",
+            Header = "J-Preset",
+            Tooltip = "Quick end-release preset for End (J) end",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = ReleasePresetOptions,
+            WidthCss = "112px",
+            GetText = m => SpreadsheetStructureMutator.GetReleasePreset(m.EndReleases).ToString(),
+        },
+        RelCol("J_Fx", "J-Fx", "Release local axial force Fx at J-end", m => m.EndReleases.ReleaseFx),
+        RelCol("J_Fy", "J-Fy", "Release local Y shear Fy at J-end", m => m.EndReleases.ReleaseFy),
+        RelCol("J_Fz", "J-Fz", "Release local Z shear Fz at J-end", m => m.EndReleases.ReleaseFz),
+        RelCol("J_Mx", "J-Mx", "Release local torsion Mx at J-end", m => m.EndReleases.ReleaseMx),
+        RelCol("J_My", "J-My", "Release local Y bending moment My at J-end", m => m.EndReleases.ReleaseMy),
+        RelCol("J_Mz", "J-Mz", "Release local Z bending moment Mz at J-end", m => m.EndReleases.ReleaseMz),
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "StartOffset",
+            Header = "Offset I",
+            Tooltip = "Non-negative rigid end-zone offset along centerline at I-end (>= 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            WidthCss = "94px",
+            GetSiDouble = m => m.RigidOffsets.StartOffset.Meters,
+        },
+        new SpreadsheetColumn<FrameMember>
+        {
+            Key = "EndOffset",
+            Header = "Offset J",
+            Tooltip = "Non-negative rigid end-zone offset along centerline at J-end (>= 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            WidthCss = "94px",
+            GetSiDouble = m => m.RigidOffsets.EndOffset.Meters,
+        },
+    ];
+
+    private static SpreadsheetColumn<FrameMember> RelCol(
+        string key,
+        string header,
+        string tooltip,
+        Func<FrameMember, bool> getter) =>
+        new()
+        {
+            Key = key,
+            Header = header,
+            Tooltip = tooltip,
+            Kind = SpreadsheetCellKind.Boolean,
+            WidthCss = "44px",
+            GetBool = getter,
+        };
+
+    private void ApplyPresetToAll(EndReleases startRel, EndReleases endRel, string label)
+    {
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Set all members {label}",
+            m =>
+            {
+                var builder = m.Members.ToBuilder();
+                foreach ((string id, FrameMember mem) in m.Members)
+                {
+                    builder[id] = mem with { StartReleases = startRel, EndReleases = endRel };
+                }
+
+                return m with { Members = builder.ToImmutable() };
+            }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetStructureMutator.ApplyEndReleasesBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

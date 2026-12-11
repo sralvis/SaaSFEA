@@ -1,0 +1,115 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="StructuralNode"
+                 Title="Nodes (Joints)"
+                 Description="Structural joint coordinates in global XYZ space (Y = vertical). Supports Excel copy/paste, Fill Down, and inline unit switching."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="n => n.Id"
+                 Units="State.ActiveUnits"
+                 SelectedRowKey="@State.SelectedNodeId"
+                 Validations="Validations"
+                 AddRowLabel="+ Add Node"
+                 EmptyMessage="No nodes defined yet. Click + Add Node, paste X/Y/Z coordinates from Excel (Ctrl+V), or load a Quick Template."
+                 OnRowActivated="n => State.SelectNode(n.Id)"
+                 OnAddRowRequested="AddNode"
+                 OnDeleteRowsRequested="DeleteNodes"
+                 OnApplyBatchAsync="ApplyBatchAsync" />
+
+@code {
+    private IReadOnlyList<StructuralNode> Rows =>
+        State.CurrentModel.Nodes.Values.OrderBy(n => n.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> Validations =>
+        SpreadsheetValidationHelper.ForNodes(State.CurrentModel);
+
+    private IReadOnlyList<SpreadsheetColumn<StructuralNode>> Columns =>
+    [
+        new SpreadsheetColumn<StructuralNode>
+        {
+            Key = "Id",
+            Header = "Node ID",
+            Tooltip = "Unique joint identifier (e.g., N1). Renaming automatically updates connected members, supports, and nodal loads.",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "84px",
+            GetText = n => n.Id,
+        },
+        new SpreadsheetColumn<StructuralNode>
+        {
+            Key = "X",
+            Header = "X",
+            Tooltip = "Global horizontal X coordinate",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            WidthCss = "108px",
+            GetSiDouble = n => n.X.Meters,
+        },
+        new SpreadsheetColumn<StructuralNode>
+        {
+            Key = "Y",
+            Header = "Y",
+            Tooltip = "Global vertical Y coordinate",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            WidthCss = "108px",
+            GetSiDouble = n => n.Y.Meters,
+        },
+        new SpreadsheetColumn<StructuralNode>
+        {
+            Key = "Z",
+            Header = "Z",
+            Tooltip = State.Dimension == AnalysisDimension.PlaneXY2D
+                ? "Global out-of-plane Z coordinate (locked to 0 in 2D XY mode)"
+                : "Global out-of-plane Z coordinate",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            WidthCss = "108px",
+            IsCellReadOnly = _ => State.Dimension == AnalysisDimension.PlaneXY2D,
+            GetSiDouble = n => n.Z.Meters,
+        },
+        new SpreadsheetColumn<StructuralNode>
+        {
+            Key = "Label",
+            Header = "Label",
+            Tooltip = "Optional descriptive joint label (e.g., Ridge, Base, Column Grid A1)",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "140px",
+            GetText = n => n.Label ?? string.Empty,
+        },
+    ];
+
+    private void AddNode()
+    {
+        IReadOnlyList<StructuralNode> current = Rows;
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.Nodes.Keys, "N");
+        double nextXMeters = current.Count == 0
+            ? 0.0
+            : current.Max(n => n.X.Meters) + State.ActiveUnits.LengthFromDisplay(10.0).Meters;
+
+        var node = new StructuralNode(id, Length.FromMeters(nextXMeters), Length.Zero, Length.Zero);
+        State.ExecuteCommand(ModelCommands.UpsertNode(node));
+        State.SelectNode(id);
+    }
+
+    private void DeleteNodes(IReadOnlyList<StructuralNode> targets)
+    {
+        if (targets.Count == 0) return;
+        State.ExecuteCommand(ModelCommands.DeleteNodes(targets.Select(n => n.Id)));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetStructureMutator.ApplyNodesBatch(State.CurrentModel, State.Dimension, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

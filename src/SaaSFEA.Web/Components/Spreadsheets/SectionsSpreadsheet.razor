@@ -1,0 +1,262 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="CrossSection"
+                 Title="Cross-Sections"
+                 Description="1D frame and truss section properties (local X = longitudinal, Y = minor, Z = major bending). Supports live area/inertia conversion."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="s => s.Id"
+                 Units="State.ActiveUnits"
+                 AddRowLabel="+ Rect 12×24"
+                 EmptyMessage="No cross-sections defined yet. Add a preset shape or paste section properties from Excel."
+                 OnAddRowRequested="AddRectSection"
+                 OnDeleteRowsRequested="DeleteSections"
+                 OnApplyBatchAsync="ApplyBatchAsync">
+    <ToolbarPrefix>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add wide-flange W18×50 I-shape" @onclick="AddW18x50">+ W18×50</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add wide-flange W14×68 column I-shape" @onclick="AddW14x68">+ W14×68</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add HSS6×6×3/8 structural steel tube" @onclick="AddHss6x6">+ HSS6×6</button>
+        <button type="button" class="ez-btn ez-btn-xs" title="Add Pipe 8 STD hollow circular section" @onclick="AddPipe8">+ Pipe 8</button>
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> ShapeOptions =
+        Enum.GetValues<CrossSectionShapeType>()
+            .Select(s => new SpreadsheetSelectOption(s.ToString(), s.ToString()))
+            .ToList();
+
+    private IReadOnlyList<CrossSection> Rows =>
+        State.CurrentModel.CrossSections.Values.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyList<SpreadsheetColumn<CrossSection>> Columns =>
+    [
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Id",
+            Header = "ID",
+            Tooltip = "Unique cross-section identifier. Renaming cascades to assigned members.",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "96px",
+            GetText = s => s.Id,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Name",
+            Header = "Designation",
+            Tooltip = "Section designation or label (e.g., W18X50, Rect 12x24)",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "124px",
+            GetText = s => s.Name,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "ShapeType",
+            Header = "Shape",
+            Tooltip = "Parametric shape family. Rectangular sections recompute A/I/J automatically when Depth or Width changes.",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = ShapeOptions,
+            WidthCss = "98px",
+            GetText = s => s.ShapeType.ToString(),
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Area",
+            Header = "A",
+            Tooltip = "Cross-sectional axial area (> 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Area,
+            DecimalPlaces = 2,
+            WidthCss = "96px",
+            GetSiDouble = s => s.Area.SquareMeters,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Iy",
+            Header = "Iy",
+            Tooltip = "Minor-axis second moment of area about local Y (> 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Inertia,
+            DecimalPlaces = 2,
+            WidthCss = "102px",
+            GetSiDouble = s => s.InertiaY.MetersToFourth,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Iz",
+            Header = "Iz",
+            Tooltip = "Major-axis second moment of area about local Z (> 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Inertia,
+            DecimalPlaces = 2,
+            WidthCss = "102px",
+            GetSiDouble = s => s.InertiaZ.MetersToFourth,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "J",
+            Header = "J",
+            Tooltip = "Saint-Venant torsional constant (>= 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Inertia,
+            DecimalPlaces = 3,
+            WidthCss = "96px",
+            GetSiDouble = s => s.TorsionalConstant.MetersToFourth,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Avy",
+            Header = "Avy",
+            Tooltip = "Effective shear area along local Y (>= 0) for Timoshenko shear deformation",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Area,
+            DecimalPlaces = 2,
+            WidthCss = "92px",
+            GetSiDouble = s => s.ShearAreaY.SquareMeters,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Avz",
+            Header = "Avz",
+            Tooltip = "Effective shear area along local Z (>= 0) for Timoshenko shear deformation",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Area,
+            DecimalPlaces = 2,
+            WidthCss = "92px",
+            GetSiDouble = s => s.ShearAreaZ.SquareMeters,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Sy",
+            Header = "Sy",
+            Tooltip = "Elastic section modulus about local Y (>= 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.SectionModulus,
+            DecimalPlaces = 2,
+            WidthCss = "92px",
+            GetSiDouble = s => s.SectionModulusY.CubicMeters,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Sz",
+            Header = "Sz",
+            Tooltip = "Elastic section modulus about local Z (>= 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.SectionModulus,
+            DecimalPlaces = 2,
+            WidthCss = "92px",
+            GetSiDouble = s => s.SectionModulusZ.CubicMeters,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Zy",
+            Header = "Zy",
+            Tooltip = "Plastic section modulus about local Y (>= 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.SectionModulus,
+            DecimalPlaces = 2,
+            WidthCss = "92px",
+            GetSiDouble = s => s.PlasticModulusY.CubicMeters,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Zz",
+            Header = "Zz",
+            Tooltip = "Plastic section modulus about local Z (>= 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.SectionModulus,
+            DecimalPlaces = 2,
+            WidthCss = "92px",
+            GetSiDouble = s => s.PlasticModulusZ.CubicMeters,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Depth",
+            Header = "d",
+            Tooltip = "Parametric depth (optional > 0; used for extruded viewport and rectangular recomputation)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            WidthCss = "86px",
+            GetSiDouble = s => s.Dimensions?.Depth?.Meters,
+        },
+        new SpreadsheetColumn<CrossSection>
+        {
+            Key = "Width",
+            Header = "b",
+            Tooltip = "Parametric width / flange width (optional > 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            WidthCss = "86px",
+            GetSiDouble = s => s.Dimensions?.Width?.Meters,
+        },
+    ];
+
+    private void AddRectSection()
+    {
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.CrossSections.Keys, "SEC-R");
+        State.ExecuteCommand(ModelCommands.UpsertSection(
+            CrossSection.CreateRectangular(id, "Rect 12x24", Length.FromInches(12.0), Length.FromInches(24.0))));
+    }
+
+    private void AddW18x50()
+    {
+        string id = State.CurrentModel.CrossSections.ContainsKey("SEC-W18X50")
+            ? SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.CrossSections.Keys, "SEC-W")
+            : "SEC-W18X50";
+        State.ExecuteCommand(ModelCommands.UpsertSection(CrossSection.CreateIShape(
+            id, "W18X50",
+            Length.FromInches(18.0), Length.FromInches(7.50), Length.FromInches(0.570), Length.FromInches(0.355))));
+    }
+
+    private void AddW14x68()
+    {
+        string id = State.CurrentModel.CrossSections.ContainsKey("SEC-W14X68")
+            ? SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.CrossSections.Keys, "SEC-W")
+            : "SEC-W14X68";
+        State.ExecuteCommand(ModelCommands.UpsertSection(CrossSection.CreateIShape(
+            id, "W14X68",
+            Length.FromInches(14.0), Length.FromInches(10.0), Length.FromInches(0.720), Length.FromInches(0.415))));
+    }
+
+    private void AddHss6x6()
+    {
+        string id = State.CurrentModel.CrossSections.ContainsKey("SEC-HSS6X6")
+            ? SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.CrossSections.Keys, "SEC-HSS")
+            : "SEC-HSS6X6";
+        State.ExecuteCommand(ModelCommands.UpsertSection(CrossSection.CreateTube(
+            id, "HSS6X6X3/8", Length.FromInches(6.0), Length.FromInches(6.0), Length.FromInches(0.349))));
+    }
+
+    private void AddPipe8()
+    {
+        string id = State.CurrentModel.CrossSections.ContainsKey("SEC-PIPE8")
+            ? SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.CrossSections.Keys, "SEC-P")
+            : "SEC-PIPE8";
+        State.ExecuteCommand(ModelCommands.UpsertSection(CrossSection.CreatePipe(
+            id, "PIPE 8 STD", Length.FromInches(8.625), Length.FromInches(0.322))));
+    }
+
+    private void DeleteSections(IReadOnlyList<CrossSection> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} cross-section(s)",
+            m => m with { CrossSections = m.CrossSections.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetStructureMutator.ApplySectionsBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

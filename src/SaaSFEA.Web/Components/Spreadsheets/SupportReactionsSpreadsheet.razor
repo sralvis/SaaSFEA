@@ -1,0 +1,80 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="SupportReaction"
+                 Title="Support Reactions"
+                 Description="Global support reaction forces (Fx, Fy, Fz) and moments (Mx, My, Mz) at restrained and spring-supported joints."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="r => r.NodeId"
+                 Units="State.ActiveUnits"
+                 IsReadOnly="true"
+                 AllowAddRow="false"
+                 AllowDeleteRow="false"
+                 AllowFillDown="false"
+                 SelectedRowKey="@State.SelectedNodeId"
+                 EmptyMessage="No support reactions found for the active case."
+                 OnRowActivated="r => State.SelectNode(r.NodeId)">
+    <ToolbarPrefix>
+        @if (Rows.Count > 0)
+        {
+            <span class="ez-badge ez-mono" title="Global equilibrium sum of support reactions in active force unit">
+                ΣFx: @State.ActiveUnits.Format(Force.FromNewtons(Rows.Sum(r => r.Fx.Newtons)), 2) |
+                ΣFy: @State.ActiveUnits.Format(Force.FromNewtons(Rows.Sum(r => r.Fy.Newtons)), 2) |
+                ΣFz: @State.ActiveUnits.Format(Force.FromNewtons(Rows.Sum(r => r.Fz.Newtons)), 2)
+            </span>
+        }
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    /// <summary>Gets or sets the solved load case or combination result to tabulate.</summary>
+    [Parameter, EditorRequired] public LoadCaseResult Result { get; set; } = default!;
+
+    private IReadOnlyList<SupportReaction> Rows =>
+        Result.Reactions.Values.OrderBy(r => r.NodeId, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyList<SpreadsheetColumn<SupportReaction>> Columns =>
+    [
+        new SpreadsheetColumn<SupportReaction>
+        {
+            Key = "NodeId", Header = "Node", Tooltip = "Supported joint identifier",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "84px", GetText = r => r.NodeId,
+        },
+        new SpreadsheetColumn<SupportReaction>
+        {
+            Key = "Fx", Header = "Fx", Tooltip = "Global X support reaction force",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "106px",
+            GetSiDouble = r => r.Fx.Newtons,
+        },
+        new SpreadsheetColumn<SupportReaction>
+        {
+            Key = "Fy", Header = "Fy", Tooltip = "Global Y vertical support reaction force",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "106px",
+            GetSiDouble = r => r.Fy.Newtons,
+        },
+        new SpreadsheetColumn<SupportReaction>
+        {
+            Key = "Fz", Header = "Fz", Tooltip = "Global Z support reaction force",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "106px",
+            GetSiDouble = r => r.Fz.Newtons,
+        },
+        new SpreadsheetColumn<SupportReaction>
+        {
+            Key = "Mx", Header = "Mx", Tooltip = "Global X support reaction moment",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "108px",
+            GetSiDouble = r => r.Mx.NewtonMeters,
+        },
+        new SpreadsheetColumn<SupportReaction>
+        {
+            Key = "My", Header = "My", Tooltip = "Global Y support reaction moment",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "108px",
+            GetSiDouble = r => r.My.NewtonMeters,
+        },
+        new SpreadsheetColumn<SupportReaction>
+        {
+            Key = "Mz", Header = "Mz", Tooltip = "Global Z support reaction moment",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "108px",
+            GetSiDouble = r => r.Mz.NewtonMeters,
+        },
+    ];
+}

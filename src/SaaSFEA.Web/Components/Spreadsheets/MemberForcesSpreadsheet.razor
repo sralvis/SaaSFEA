@@ -1,0 +1,241 @@
+@inject ModelStateService State
+
+@if (_viewMode == ForceViewMode.Envelope)
+{
+    <SpreadsheetGrid TRow="MemberResult"
+                     Title="Member Forces (Envelope)"
+                     Description="Peak axial (tension/compression), shear, torsion, bending moments, and local deflections per member."
+                     Rows="EnvelopeRows"
+                     Columns="EnvelopeColumns"
+                     RowKeySelector="m => m.MemberId"
+                     Units="State.ActiveUnits"
+                     IsReadOnly="true"
+                     AllowAddRow="false"
+                     AllowDeleteRow="false"
+                     AllowFillDown="false"
+                     SelectedRowKey="@State.SelectedMemberId"
+                     EmptyMessage="No member force results for the active case."
+                     OnRowActivated="m => State.SelectMember(m.MemberId)">
+        <ToolbarPrefix>
+            @RenderViewModeToggle()
+        </ToolbarPrefix>
+    </SpreadsheetGrid>
+}
+else
+{
+    <SpreadsheetGrid TRow="StationRow"
+                     Title="Member Forces (Station Detail)"
+                     Description="Recovered internal section forces and local deflections at evaluation stations along each member."
+                     Rows="StationRows"
+                     Columns="StationColumns"
+                     RowKeySelector="s => s.RowKey"
+                     Units="State.ActiveUnits"
+                     IsReadOnly="true"
+                     AllowAddRow="false"
+                     AllowDeleteRow="false"
+                     AllowFillDown="false"
+                     EmptyMessage="No station results for the active case/filter."
+                     OnRowActivated="s => State.SelectMember(s.MemberId)">
+        <ToolbarPrefix>
+            @RenderViewModeToggle()
+            <label class="ez-ss-filter-label" title="Filter stations to the currently selected member or show all members">
+                <input type="checkbox" @bind="_onlySelectedMember" />
+                <span>Selected Member Only</span>
+            </label>
+        </ToolbarPrefix>
+    </SpreadsheetGrid>
+}
+
+@code {
+    private enum ForceViewMode { Envelope, Stations }
+
+    private sealed record StationRow(string RowKey, string MemberId, MemberStationResult Station);
+
+    private ForceViewMode _viewMode = ForceViewMode.Envelope;
+    private bool _onlySelectedMember;
+
+    /// <summary>Gets or sets the solved load case or combination result to tabulate.</summary>
+    [Parameter, EditorRequired] public LoadCaseResult Result { get; set; } = default!;
+
+    private IReadOnlyList<MemberResult> EnvelopeRows =>
+        Result.MemberResults.Values.OrderBy(m => m.MemberId, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyList<StationRow> StationRows
+    {
+        get
+        {
+            IEnumerable<MemberResult> source = EnvelopeRows;
+            if (_onlySelectedMember && !string.IsNullOrEmpty(State.SelectedMemberId))
+            {
+                source = source.Where(m => string.Equals(m.MemberId, State.SelectedMemberId, StringComparison.Ordinal));
+            }
+
+            var list = new List<StationRow>();
+            foreach (MemberResult mr in source)
+            {
+                for (int i = 0; i < mr.Stations.Count; i++)
+                {
+                    list.Add(new StationRow($"{mr.MemberId}#{i}", mr.MemberId, mr.Stations[i]));
+                }
+            }
+
+            return list;
+        }
+    }
+
+    private RenderFragment RenderViewModeToggle() => __builder =>
+    {
+        <div class="ez-segmented" role="tablist" aria-label="Member force detail view">
+            <button type="button"
+                    class="ez-segmented-btn @(_viewMode == ForceViewMode.Envelope ? "active" : "")"
+                    title="Show one summary envelope row per member"
+                    @onclick="() => _viewMode = ForceViewMode.Envelope">
+                Envelope
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(_viewMode == ForceViewMode.Stations ? "active" : "")"
+                    title="Show all internal force &amp; deflection evaluation stations along members"
+                    @onclick="() => _viewMode = ForceViewMode.Stations">
+                All Stations
+            </button>
+        </div>
+    };
+
+    private IReadOnlyList<SpreadsheetColumn<MemberResult>> EnvelopeColumns =>
+    [
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MemberId", Header = "Member", Tooltip = "Member identifier",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "84px", GetText = m => m.MemberId,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "Length", Header = "L", Tooltip = "Member node-to-node length",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "90px",
+            GetSiDouble = m => m.Length.Meters,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MaxN", Header = "Max N (+T)", Tooltip = "Peak tensile axial force across all stations",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = m => m.MaxAxialForce.Newtons,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MinN", Header = "Min N (-C)", Tooltip = "Peak compressive (minimum) axial force across all stations",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = m => m.MinAxialForce.Newtons,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MaxVy", Header = "Max |Vy|", Tooltip = "Peak absolute local Y shear force",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = m => m.MaxAbsShearY.Newtons,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MaxVz", Header = "Max |Vz|", Tooltip = "Peak absolute local Z shear force",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = m => m.MaxAbsShearZ.Newtons,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MaxT", Header = "Max |T|", Tooltip = "Peak absolute local torsional moment",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = m => m.MaxAbsTorsion.NewtonMeters,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MaxMy", Header = "Max |My|", Tooltip = "Peak absolute minor-axis bending moment My",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "106px",
+            GetSiDouble = m => m.MaxAbsMomentY.NewtonMeters,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MaxMz", Header = "Max |Mz|", Tooltip = "Peak absolute major-axis bending moment Mz",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "106px",
+            GetSiDouble = m => m.MaxAbsMomentZ.NewtonMeters,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MaxDy", Header = "Max |δy|", Tooltip = "Peak local transverse deflection along local Y",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 5, IsReadOnly = true, WidthCss = "106px",
+            GetSiDouble = m => m.MaxAbsDeflectionY.Meters,
+        },
+        new SpreadsheetColumn<MemberResult>
+        {
+            Key = "MaxDz", Header = "Max |δz|", Tooltip = "Peak local transverse deflection along local Z",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 5, IsReadOnly = true, WidthCss = "106px",
+            GetSiDouble = m => m.MaxAbsDeflectionZ.Meters,
+        },
+    ];
+
+    private IReadOnlyList<SpreadsheetColumn<StationRow>> StationColumns =>
+    [
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "MemberId", Header = "Member", Tooltip = "Member identifier",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "84px", GetText = s => s.MemberId,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "x", Header = "x", Tooltip = "Distance along member from I-Node",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "90px",
+            GetSiDouble = s => s.Station.Position.Meters,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "RelX", Header = "x/L", Tooltip = "Normalized span coordinate in [0, 1]",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, DecimalPlaces = 2, IsReadOnly = true, WidthCss = "64px",
+            GetSiDouble = s => s.Station.RelativePosition,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "N", Header = "N(x)", Tooltip = "Internal axial force (+ tension, - compression)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "96px",
+            GetSiDouble = s => s.Station.AxialForce.Newtons,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "Vy", Header = "Vy(x)", Tooltip = "Internal local Y shear force",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "96px",
+            GetSiDouble = s => s.Station.ShearY.Newtons,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "Vz", Header = "Vz(x)", Tooltip = "Internal local Z shear force",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Force, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "96px",
+            GetSiDouble = s => s.Station.ShearZ.Newtons,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "T", Header = "T(x)", Tooltip = "Internal torsional moment",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "96px",
+            GetSiDouble = s => s.Station.Torsion.NewtonMeters,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "My", Header = "My(x)", Tooltip = "Internal minor-axis bending moment My",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = s => s.Station.MomentY.NewtonMeters,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "Mz", Header = "Mz(x)", Tooltip = "Internal major-axis bending moment Mz",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Moment, DecimalPlaces = 3, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = s => s.Station.MomentZ.NewtonMeters,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "v", Header = "v(x)", Tooltip = "Local transverse deflection along local Y",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 5, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = s => s.Station.LocalV.Meters,
+        },
+        new SpreadsheetColumn<StationRow>
+        {
+            Key = "w", Header = "w(x)", Tooltip = "Local transverse deflection along local Z",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, DecimalPlaces = 5, IsReadOnly = true, WidthCss = "102px",
+            GetSiDouble = s => s.Station.LocalW.Meters,
+        },
+    ];
+}

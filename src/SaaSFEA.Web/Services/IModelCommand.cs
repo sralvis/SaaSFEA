@@ -200,4 +200,46 @@ public static class ModelCommands
         new SnapshotTransformCommand(
             "Generate ASCE 7-22 load combinations",
             s => s with { Model = s.Model.WithGeneratedAsce722Combinations(includeLrfd, includeAsd) });
+
+    /// <summary>Creates a reversible command applying a pure transformation to <see cref="StructuralModel"/>.</summary>
+    public static IModelCommand TransformModel(string description, Func<StructuralModel, StructuralModel> transform) =>
+        new SnapshotTransformCommand(
+            description,
+            s => s with { Model = transform(s.Model) });
+
+    /// <summary>Creates a command that deletes multiple nodes and all dependent supports, members, and loads.</summary>
+    public static IModelCommand DeleteNodes(IEnumerable<string> nodeIds)
+    {
+        var ids = nodeIds.ToHashSet(StringComparer.Ordinal);
+        return new SnapshotTransformCommand(
+            $"Delete {ids.Count} node(s)",
+            s =>
+            {
+                StructuralModel m = s.Model;
+                foreach (string id in ids)
+                {
+                    m = DeleteNode(id).Execute(s with { Model = m }).Model;
+                }
+
+                return s with { Model = m };
+            });
+    }
+
+    /// <summary>Creates a command that deletes multiple members and all dependent member loads.</summary>
+    public static IModelCommand DeleteMembers(IEnumerable<string> memberIds)
+    {
+        var ids = memberIds.ToHashSet(StringComparer.Ordinal);
+        return new SnapshotTransformCommand(
+            $"Delete {ids.Count} member(s)",
+            s =>
+            {
+                StructuralModel m = s.Model;
+                foreach (string id in ids)
+                {
+                    m = DeleteMember(id).Execute(s with { Model = m }).Model;
+                }
+
+                return s with { Model = m };
+            });
+    }
 }
