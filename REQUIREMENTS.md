@@ -2,7 +2,7 @@
 
 | ID | Requirement | Target | Phase | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `FR-1.1` | In-browser Blazor WASM execution with `/fea/` and `/beta/fea/` subpath routing (100% client-side compute) | `SaaSFEA.Web` | Phase 1 | In Progress |
+| `FR-1.1` | In-browser Blazor WASM execution with `/fea/` and `/beta/fea/` subpath routing (100% client-side compute) | `SaaSFEA.Web` | Phase 1 | Implemented |
 | `FR-1.2` | Consume shared `theEngineeringZone` CSS theme tokens with zero duplicate theme stylesheets | `SaaSFEA.Web` | Phase 1 | Implemented |
 | `FR-1.3` | Strongly-typed SI internal engine with live unit system switching (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) | `SaaSFEA.Core` | Phase 1 | Implemented |
 | `FR-1.4` | Guided 10-step logical workflow rail with 2D/3D mode lock and undo/redo history | `SaaSFEA.Web` | Phase 3 | Implemented |
