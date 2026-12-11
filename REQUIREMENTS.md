@@ -10,7 +10,7 @@
 | `FR-1.6` | Interactive Three.js 2D/3D WebGL viewport (picking, drawing, extruded sections, deflected shapes, N/V/M/T diagrams, reactions) | `SaaSFEA.Web` | Phase 3 | Planned |
 | `FR-2.1` | 2D/3D Truss and Euler-Bernoulli/Timoshenko Frame linear static solver with end releases, rigid offsets, thermal & distributed loads | `SaaSFEA.Core` | Phase 2 | Implemented |
 | `FR-2.2` | Pure-C# CSR sparse matrix assembler, RCM bandwidth reordering, and sparse $LDL^T$/Cholesky direct solver | `SaaSFEA.Core` | Phase 2 | Implemented |
-| `FR-2.3` | Automated xUnit verification suite matching SAP2000, RISA-3D, and STAAD.Pro closed-form frame/truss benchmarks ($\le 0.1\%$) | `SaaSFEA.Core.Tests` | Phase 2 | Planned |
+| `FR-2.3` | Automated xUnit verification suite matching SAP2000, RISA-3D, and STAAD.Pro closed-form frame/truss benchmarks ($\le 0.1\%$) | `SaaSFEA.Core.Tests` | Phase 2 | Implemented |
 | `FR-2.4` | 3-node (DKT) and 4-node (DKQ/Mindlin-Reissner) Plate/Shell elements verified against NAFEMS LE1/FV12 & MacNeal-Harder | `SaaSFEA.Core` | Phase 5 | Planned |
 | `FR-2.5` | Second-order P-Delta, Tension/Compression-only members & springs, and Rigid Diaphragms | `SaaSFEA.Core` | Phase 5 | Planned |
 | `FR-2.6` | Modal eigenvalue (Lanczos/Subspace), Response Spectrum (CQC/SRSS), and Linear Buckling solvers | `SaaSFEA.Core` | Phase 5 | Planned |
