@@ -1,6 +1,7 @@
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Solvers;
 using SaaSFEA.Core.Units;
+using SaaSFEA.Web.Components.Viewport;
 using SaaSFEA.Web.Services;
 
 namespace SaaSFEA.Web.Tests;
@@ -130,5 +131,59 @@ public sealed class ModelStateServiceTests
         (StepBadgeStatus resAfter, string resText) = state.GetStepBadge(WorkflowStepId.Results);
         Assert.Equal(StepBadgeStatus.Complete, resAfter);
         Assert.Equal("Ready", resText);
+    }
+
+    [Fact]
+    public void TryImportSfeaJson_HandlesValidAndInvalidPayloadsGracefully()
+    {
+        var state = new ModelStateService();
+        long initialEpoch = state.WorkspaceLoadEpoch;
+
+        bool badJson = state.TryImportSfeaJson("{ not valid json", "broken.sfea.json", out string? badErr);
+        Assert.False(badJson);
+        Assert.NotNull(badErr);
+        Assert.True(state.IsStatusError);
+        Assert.Equal(initialEpoch, state.WorkspaceLoadEpoch);
+
+        bool unrelatedJson = state.TryImportSfeaJson("{\"hello\":\"world\"}", "other.json", out string? schemaErr);
+        Assert.False(unrelatedJson);
+        Assert.Contains("sfea", schemaErr!, StringComparison.OrdinalIgnoreCase);
+
+        var source = new ModelStateService();
+        source.ApplyTemplate(new StructuralTemplateParameters { Kind = StructuralTemplateKind.PortalFrame2D });
+        string validJson = source.ExportSfeaJson();
+
+        bool ok = state.TryImportSfeaJson(validJson, "portal.sfea.json", out string? okErr);
+        Assert.True(ok);
+        Assert.Null(okErr);
+        Assert.False(state.IsStatusError);
+        Assert.Equal(source.CurrentModel.Nodes.Count, state.CurrentModel.Nodes.Count);
+        Assert.True(state.WorkspaceLoadEpoch > initialEpoch);
+    }
+
+    [Fact]
+    public void ViewportOptionsAndSelection_NotifySubscribersAndClampValues()
+    {
+        var state = new ModelStateService();
+        state.SelectNode("N1");
+        Assert.Equal("N1", state.SelectedNodeId);
+        Assert.Null(state.SelectedMemberId);
+
+        state.SelectMember("M1");
+        Assert.Equal("M1", state.SelectedMemberId);
+        Assert.Null(state.SelectedNodeId);
+
+        state.ClearSelection();
+        Assert.Null(state.SelectedNodeId);
+        Assert.Null(state.SelectedMemberId);
+
+        state.SetActiveDiagram(ViewportDiagramKind.MomentZ);
+        Assert.Equal(ViewportDiagramKind.MomentZ, state.ActiveDiagram);
+
+        state.SetDeformedScaleMultiplier(100.0);
+        Assert.Equal(20.0, state.DeformedScaleMultiplier);
+
+        state.SetGridSpacingDisplay(5.0);
+        Assert.Equal(5.0, state.GetGridSpacingDisplay(), precision: 6);
     }
 }

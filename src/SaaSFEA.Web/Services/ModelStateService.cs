@@ -1,6 +1,7 @@
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Solvers;
 using SaaSFEA.Core.Units;
+using SaaSFEA.Web.Components.Viewport;
 
 namespace SaaSFEA.Web.Services;
 
@@ -51,11 +52,44 @@ public sealed class ModelStateService
     /// <summary>Gets whether the left 10-step workflow rail is collapsed.</summary>
     public bool IsRailCollapsed { get; private set; }
 
+    /// <summary>Gets a monotonically increasing epoch incremented whenever a new model or template is loaded.</summary>
+    public long WorkspaceLoadEpoch { get; private set; }
+
     /// <summary>Gets whether the deformed shape overlay is enabled in the viewport.</summary>
     public bool ShowDeformedShape { get; private set; } = true;
 
     /// <summary>Gets whether the coordinate snap grid is visible in the viewport.</summary>
     public bool ShowGrid { get; private set; } = true;
+
+    /// <summary>Gets whether interactive viewport drawing snaps to grid intersections.</summary>
+    public bool SnapToGrid { get; private set; } = true;
+
+    /// <summary>Gets whether extruded 3D cross-section geometry is rendered in the viewport.</summary>
+    public bool ShowExtrudedSections { get; private set; } = true;
+
+    /// <summary>Gets whether solved support reaction arrows and labels are displayed in the viewport.</summary>
+    public bool ShowReactionArrows { get; private set; } = true;
+
+    /// <summary>Gets whether applied nodal and member load arrows are displayed in the viewport.</summary>
+    public bool ShowAppliedLoads { get; private set; }
+
+    /// <summary>Gets whether node and member identifier labels are displayed in the viewport.</summary>
+    public bool ShowLabels { get; private set; } = true;
+
+    /// <summary>Gets the active internal force/moment diagram rendered in the viewport.</summary>
+    public ViewportDiagramKind ActiveDiagram { get; private set; } = ViewportDiagramKind.None;
+
+    /// <summary>Gets the user scaling multiplier applied to the deformed shape overlay.</summary>
+    public double DeformedScaleMultiplier { get; private set; } = 1.0;
+
+    /// <summary>Gets the user scaling multiplier applied to internal force/moment diagrams.</summary>
+    public double DiagramScaleMultiplier { get; private set; } = 1.0;
+
+    /// <summary>Gets the viewport grid snap spacing in canonical SI meters (null = preset default).</summary>
+    private double? _gridSpacingMetersOverride;
+
+    /// <summary>Gets the effective viewport grid snap spacing in canonical SI meters.</summary>
+    public double GridSpacingMeters => _gridSpacingMetersOverride ?? GetDefaultGridSpacingMeters(ActiveUnits);
 
     /// <summary>Gets whether the model has unsaved modifications.</summary>
     public bool IsDirty { get; private set; }
@@ -201,8 +235,10 @@ public sealed class ModelStateService
                 $"Load template: {templateSnapshot.Model.Metadata.Title}",
                 templateSnapshot.Model,
                 templateSnapshot.Dimension));
+            WorkspaceLoadEpoch++;
             AnalysisResult = null;
             IsResultsStale = false;
+            ActiveDiagram = ViewportDiagramKind.None;
             SelectedNodeId = null;
             SelectedMemberId = null;
             SelectedResultCaseId = templateSnapshot.Model.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
@@ -281,6 +317,122 @@ public sealed class ModelStateService
     public void ToggleGrid()
     {
         ShowGrid = !ShowGrid;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Toggles pointer grid snapping during interactive drawing.</summary>
+    public void ToggleSnapToGrid()
+    {
+        SnapToGrid = !SnapToGrid;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets the grid snap spacing from a positive value in the active length display unit.</summary>
+    public void SetGridSpacingDisplay(double displaySpacing)
+    {
+        if (!double.IsFinite(displaySpacing) || displaySpacing <= 0.0)
+        {
+            return;
+        }
+
+        double meters = ActiveUnits.LengthFromDisplay(displaySpacing).Meters;
+        if (meters >= 1e-4 && meters <= 1e4)
+        {
+            _gridSpacingMetersOverride = meters;
+            NotifyStateChanged();
+        }
+    }
+
+    /// <summary>Gets the current grid snap spacing converted to the active display length unit.</summary>
+    public double GetGridSpacingDisplay() =>
+        ActiveUnits.ToDisplay(Length.FromMeters(GridSpacingMeters));
+
+    /// <summary>Toggles extruded 3D cross-section preview meshes in the viewport.</summary>
+    public void ToggleExtrudedSections()
+    {
+        ShowExtrudedSections = !ShowExtrudedSections;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Toggles support reaction arrows in the viewport.</summary>
+    public void ToggleReactionArrows()
+    {
+        ShowReactionArrows = !ShowReactionArrows;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Toggles applied load preview arrows in the viewport.</summary>
+    public void ToggleAppliedLoads()
+    {
+        ShowAppliedLoads = !ShowAppliedLoads;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Toggles node and member labels in the viewport.</summary>
+    public void ToggleLabels()
+    {
+        ShowLabels = !ShowLabels;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Selects the internal force/moment diagram displayed in the viewport.</summary>
+    public void SetActiveDiagram(ViewportDiagramKind diagram)
+    {
+        if (ActiveDiagram == diagram)
+        {
+            return;
+        }
+
+        ActiveDiagram = diagram;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets the deformed shape display scale multiplier.</summary>
+    public void SetDeformedScaleMultiplier(double multiplier)
+    {
+        if (!double.IsFinite(multiplier))
+        {
+            return;
+        }
+
+        DeformedScaleMultiplier = Math.Clamp(multiplier, 0.1, 20.0);
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets the force/moment diagram amplitude multiplier.</summary>
+    public void SetDiagramScaleMultiplier(double multiplier)
+    {
+        if (!double.IsFinite(multiplier))
+        {
+            return;
+        }
+
+        DiagramScaleMultiplier = Math.Clamp(multiplier, 0.1, 10.0);
+        NotifyStateChanged();
+    }
+
+    /// <summary>Clears any active node or member selection.</summary>
+    public void ClearSelection()
+    {
+        if (SelectedNodeId is null && SelectedMemberId is null)
+        {
+            return;
+        }
+
+        SelectedNodeId = null;
+        SelectedMemberId = null;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Reports an error message in the shell status bar.</summary>
+    public void SetStatusError(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        SetStatus(message, isError: true);
         NotifyStateChanged();
     }
 
@@ -379,10 +531,32 @@ public sealed class ModelStateService
     {
         WorkspaceSnapshot imported = ModelSerializationService.Deserialize(json);
         _snapshot = imported;
+        _gridSpacingMetersOverride = null;
         string label = string.IsNullOrWhiteSpace(sourceFileName) ? imported.Model.Metadata.Title : sourceFileName;
         ResetTransientSessionState($"Opened '{label}' ({imported.Model.Nodes.Count} nodes, {imported.Model.Members.Count} members).");
         ActiveStep = WorkflowStepId.NodesAndGrids;
         NotifyStateChanged();
+    }
+
+    /// <summary>
+    /// Attempts to import a <c>.sfea.json</c> payload safely, reporting validation or parse errors to the status bar
+    /// instead of throwing.
+    /// </summary>
+    public bool TryImportSfeaJson(string json, string? sourceFileName, out string? errorMessage)
+    {
+        try
+        {
+            ImportSfeaJson(json, sourceFileName);
+            errorMessage = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            string fileLabel = string.IsNullOrWhiteSpace(sourceFileName) ? "dropped file" : sourceFileName;
+            errorMessage = $"Unable to load '{fileLabel}': {ex.Message}";
+            SetStatusError(errorMessage);
+            return false;
+        }
     }
 
     /// <summary>Gets a sanitized <c>.sfea.json</c> download filename for the current project.</summary>
@@ -463,13 +637,24 @@ public sealed class ModelStateService
         }
     }
 
+    private static double GetDefaultGridSpacingMeters(UnitSystem units) => units.Length switch
+    {
+        LengthUnit.Foot => Length.FromFeet(2.0).Meters,
+        LengthUnit.Inch => Length.FromInches(24.0).Meters,
+        LengthUnit.Millimeter => 1.0,
+        LengthUnit.Centimeter => 1.0,
+        _ => 1.0,
+    };
+
     private void ResetTransientSessionState(string message)
     {
+        WorkspaceLoadEpoch++;
         _undoStack.Clear();
         _redoStack.Clear();
         IsDirty = false;
         AnalysisResult = null;
         IsResultsStale = false;
+        ActiveDiagram = ViewportDiagramKind.None;
         SelectedNodeId = null;
         SelectedMemberId = null;
         SelectedResultCaseId = CurrentModel.LoadCombinations.Keys.FirstOrDefault()

@@ -7,7 +7,7 @@
 | `FR-1.3` | Strongly-typed SI internal engine with live unit system switching (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) | `SaaSFEA.Core` | Phase 1 | Implemented |
 | `FR-1.4` | Guided 10-step logical workflow rail with 2D/3D mode lock and undo/redo history | `SaaSFEA.Web` | Phase 3 | Implemented |
 | `FR-1.5` | Spreadsheet-style input grid for every data type with Excel/CSV clipboard paste and inline validation | `SaaSFEA.Web` | Phase 3 | Implemented |
-| `FR-1.6` | Interactive Three.js 2D/3D WebGL viewport (picking, drawing, extruded sections, deflected shapes, N/V/M/T diagrams, reactions) | `SaaSFEA.Web` | Phase 3 | Planned |
+| `FR-1.6` | Interactive Three.js 2D/3D WebGL viewport (picking, drawing, extruded sections, deflected shapes, N/V/M/T diagrams, reactions) | `SaaSFEA.Web` | Phase 3 | Implemented |
 | `FR-2.1` | 2D/3D Truss and Euler-Bernoulli/Timoshenko Frame linear static solver with end releases, rigid offsets, thermal & distributed loads | `SaaSFEA.Core` | Phase 2 | Implemented |
 | `FR-2.2` | Pure-C# CSR sparse matrix assembler, RCM bandwidth reordering, and sparse $LDL^T$/Cholesky direct solver | `SaaSFEA.Core` | Phase 2 | Implemented |
 | `FR-2.3` | Automated xUnit verification suite matching SAP2000, RISA-3D, and STAAD.Pro closed-form frame/truss benchmarks ($\le 0.1\%$) | `SaaSFEA.Core.Tests` | Phase 2 | Implemented |

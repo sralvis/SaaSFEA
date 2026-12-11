@@ -7,6 +7,7 @@
                  Columns="Columns"
                  RowKeySelector="l => l.Id"
                  Units="State.ActiveUnits"
+                 RowHighlightPredicate="l => string.Equals(l.NodeId, State.SelectedNodeId, StringComparison.Ordinal)"
                  Validations="Validations"
                  AddRowLabel="+ Add Nodal Load"
                  EmptyMessage="No nodal loads defined yet. Click + Add Nodal Load or paste rows from Excel."

@@ -118,7 +118,7 @@
         using Stream stream = file.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024);
         using var reader = new StreamReader(stream);
         string json = await reader.ReadToEndAsync();
-        State.ImportSfeaJson(json, file.Name);
+        State.TryImportSfeaJson(json, file.Name, out _);
     }
 
     private async Task SaveSfeaJsonAsync()

@@ -238,6 +238,8 @@
     private string? _feedbackMessage;
     private bool _feedbackIsError;
     private string _lastSyncedCopyText = string.Empty;
+    private string? _lastSyncedSelectedKey;
+    private int? _pendingScrollToRow;
 
     private enum PendingFocus { None, Cell, Editor }
 
@@ -282,6 +284,9 @@
 
     /// <summary>Gets or sets the externally highlighted row key (e.g., synced with 2D/3D viewport selection).</summary>
     [Parameter] public string? SelectedRowKey { get; set; }
+
+    /// <summary>Gets or sets an optional predicate to highlight rows matching an external viewport selection.</summary>
+    [Parameter] public Func<TRow, bool>? RowHighlightPredicate { get; set; }
 
     /// <summary>Gets or sets per-cell validation diagnostics keyed by <c>(RowKey, ColumnKey)</c>.</summary>
     [Parameter] public IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation>? Validations { get; set; }
@@ -332,12 +337,15 @@
 
     private RenderFragment RenderRow(IndexedRow entry) => __builder =>
     {
-        bool isRowSelected = !string.IsNullOrEmpty(SelectedRowKey) &&
-                             string.Equals(SelectedRowKey, entry.Key, StringComparison.Ordinal);
+        bool isRowSelected = (!string.IsNullOrEmpty(SelectedRowKey) &&
+                              string.Equals(SelectedRowKey, entry.Key, StringComparison.Ordinal)) ||
+                             (RowHighlightPredicate?.Invoke(entry.Row) ?? false);
         SpreadsheetCellRange range = CurrentRange;
         bool isRowInSelection = Rows.Count > 0 && entry.Index >= range.TopRow && entry.Index <= range.BottomRow;
 
-        <tr @key="entry.Key" class="ez-ss-tr @(isRowSelected ? "is-row-selected" : "") @(isRowInSelection ? "is-row-in-range" : "")">
+        <tr @key="entry.Key"
+            data-ss-row-index="@entry.Index"
+            class="ez-ss-tr @(isRowSelected ? "is-row-selected" : "") @(isRowInSelection ? "is-row-in-range" : "")">
             <td class="ez-ss-gutter-td ez-mono"
                 title="@($"Row {entry.Index + 1} ({entry.Key}) — click to select entire row")"
                 @onclick="(e) => OnRowGutterClickedAsync(entry.Index, e.ShiftKey)">
@@ -478,6 +486,19 @@
             _activeCol = Math.Clamp(_activeCol, 0, Columns.Count - 1);
             _anchorCol = Math.Clamp(_anchorCol, 0, Columns.Count - 1);
         }
+
+        if (!string.Equals(SelectedRowKey, _lastSyncedSelectedKey, StringComparison.Ordinal))
+        {
+            _lastSyncedSelectedKey = SelectedRowKey;
+            if (!string.IsNullOrEmpty(SelectedRowKey))
+            {
+                IndexedRow? match = _indexedRows.FirstOrDefault(r => string.Equals(r.Key, SelectedRowKey, StringComparison.Ordinal));
+                if (match is not null)
+                {
+                    _pendingScrollToRow = match.Index;
+                }
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -511,6 +532,13 @@
         {
             _pendingFocus = PendingFocus.None;
             await _jsModule.InvokeVoidAsync("focusCell", _gridEl, _scrollEl, ActiveRow, ActiveCol, RowHeightPx);
+        }
+
+        if (_pendingScrollToRow.HasValue)
+        {
+            int targetRow = _pendingScrollToRow.Value;
+            _pendingScrollToRow = null;
+            await _jsModule.InvokeVoidAsync("scrollRowIntoView", _gridEl, _scrollEl, targetRow, RowHeightPx);
         }
     }
 

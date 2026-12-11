@@ -206,6 +206,21 @@ export function focusEditor(gridEl, row, col, selectAll = true) {
     }
 }
 
+export function scrollRowIntoView(gridEl, scrollEl, rowIndex, rowHeightPx = 28) {
+    if (!gridEl || !scrollEl || rowIndex < 0) {
+        return;
+    }
+
+    const rowEl = gridEl.querySelector(`tr[data-ss-row-index="${rowIndex}"]`);
+    if (rowEl) {
+        rowEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+        return;
+    }
+
+    const targetTop = Math.max(0, rowIndex * rowHeightPx - (scrollEl.clientHeight * 0.4));
+    scrollEl.scrollTop = targetTop;
+}
+
 export async function writeClipboardText(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
         await navigator.clipboard.writeText(text ?? "");

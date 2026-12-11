@@ -1,0 +1,807 @@
+@using System.Globalization
+@implements IAsyncDisposable
+@inject ModelStateService State
+@inject IJSRuntime JS
+
+<div class="ez-vp-root">
+    <div id="saasfea-webgl-host" class="ez-webgl-mount" @ref="_canvasHost"></div>
+
+    @if (State.CurrentModel.Nodes.Count == 0 && !_emptyCardDismissed && _toolMode is ViewportToolMode.Select or ViewportToolMode.Pan)
+    {
+        <div class="ez-empty-stage">
+            <div class="ez-empty-card">
+                <div class="ez-empty-eyebrow">100% CLIENT-SIDE BLAZOR WASM FEA</div>
+                <h2 class="ez-empty-title">Start a Structural Model</h2>
+                <p class="ez-empty-subtitle">
+                    Choose a quick structural template wizard below, drag &amp; drop an existing
+                    <code>.sfea.json</code> file onto the canvas, or sketch directly on the snap grid.
+                </p>
+
+                <div class="ez-template-grid">
+                    <button type="button"
+                            class="ez-template-tile"
+                            title="Generate a multi-span 2D steel beam with dead/live UDL and ASCE 7-22 combos"
+                            @onclick="() => OnQuickTemplate.InvokeAsync(StructuralTemplateKind.Beam2D)">
+                        <span class="ez-tile-badge">2D XY</span>
+                        <span class="ez-tile-name">2D Beam</span>
+                        <span class="ez-tile-desc">Continuous steel W-beam with UDL</span>
+                    </button>
+
+                    <button type="button"
+                            class="ez-template-tile"
+                            title="Generate a 2D Pratt truss with HSS chords/webs and nodal loads"
+                            @onclick="() => OnQuickTemplate.InvokeAsync(StructuralTemplateKind.Truss2D)">
+                        <span class="ez-tile-badge">2D XY</span>
+                        <span class="ez-tile-name">2D Truss</span>
+                        <span class="ez-tile-desc">Pratt truss with axial-only members</span>
+                    </button>
+
+                    <button type="button"
+                            class="ez-template-tile"
+                            title="Generate a 2D moment portal frame with gravity + lateral wind loads"
+                            @onclick="() => OnQuickTemplate.InvokeAsync(StructuralTemplateKind.PortalFrame2D)">
+                        <span class="ez-tile-badge">2D XY</span>
+                        <span class="ez-tile-name">2D Portal Frame</span>
+                        <span class="ez-tile-desc">Rigid moment frame + lateral wind</span>
+                    </button>
+
+                    <button type="button"
+                            class="ez-template-tile"
+                            title="Generate a 3D multi-bay steel space frame with 6-DOF joints"
+                            @onclick="() => OnQuickTemplate.InvokeAsync(StructuralTemplateKind.SpaceFrame3D)">
+                        <span class="ez-tile-badge">3D</span>
+                        <span class="ez-tile-name">3D Space Frame</span>
+                        <span class="ez-tile-desc">3D moment frame + ASCE 7-22 combos</span>
+                    </button>
+                </div>
+
+                <div class="ez-empty-actions">
+                    <button type="button"
+                            class="ez-btn ez-btn-primary"
+                            title="Hide this card and draw nodes/members interactively on the snap grid"
+                            @onclick="StartManualSketchAsync">
+                        ✎ Sketch Manually on Grid
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_isDragOver)
+    {
+        <div class="ez-vp-drop-overlay" role="status" aria-live="polite">
+            <div class="ez-vp-drop-card">
+                <div class="ez-vp-drop-icon">⬇</div>
+                <div class="ez-vp-drop-title">Drop <code>.sfea.json</code> File to Load Model</div>
+                <div class="ez-vp-drop-sub">100% client-side parsing &amp; automatic camera framing</div>
+            </div>
+        </div>
+    }
+
+    @* Top-Left HUD: Mode Badge + Interactive Drawing / Picking Tools *@
+    <div class="ez-viewport-hud-tl">
+        <span class="ez-badge ez-badge-accent" title="@(State.Dimension == AnalysisDimension.PlaneXY2D ? "Orthographic camera locked to 2D XY plane" : "Free 3D space orbit & orthographic views enabled")">
+            @(State.Dimension == AnalysisDimension.PlaneXY2D ? "2D XY Locked" : "3D Space")
+        </span>
+
+        <div class="ez-segmented" role="group" aria-label="Viewport interaction tool">
+            <button type="button"
+                    class="ez-segmented-btn @(_toolMode == ViewportToolMode.Select ? "active" : "")"
+                    title="Select nodes/members and orbit/pan/zoom camera"
+                    @onclick="() => SetToolModeAsync(ViewportToolMode.Select)">
+                Select
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(_toolMode == ViewportToolMode.DrawNode ? "active" : "")"
+                    title="Click snapped grid or workplane to place new joints"
+                    @onclick="() => SetToolModeAsync(ViewportToolMode.DrawNode)">
+                + Node
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(_toolMode == ViewportToolMode.DrawMember ? "active" : "")"
+                    title="Click start and end points on snap grid to draw members (Esc/Right-click ends chain)"
+                    @onclick="() => SetToolModeAsync(ViewportToolMode.DrawMember)">
+                + Member
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(_toolMode == ViewportToolMode.Pan ? "active" : "")"
+                    title="Drag canvas to pan view"
+                    @onclick="() => SetToolModeAsync(ViewportToolMode.Pan)">
+                Pan
+            </button>
+        </div>
+
+        @if (_toolMode == ViewportToolMode.DrawMember)
+        {
+            <div class="ez-segmented" role="group" aria-label="Member type for drawing">
+                <button type="button"
+                        class="ez-segmented-btn @(_drawMemberType == FrameMemberType.Frame ? "active" : "")"
+                        title="Draw rigid frame members (axial + shear + bending + torsion)"
+                        @onclick="() => _drawMemberType = FrameMemberType.Frame">
+                    Frame
+                </button>
+                <button type="button"
+                        class="ez-segmented-btn @(_drawMemberType == FrameMemberType.Truss ? "active" : "")"
+                        title="Draw axial-only truss members"
+                        @onclick="() => _drawMemberType = FrameMemberType.Truss">
+                    Truss
+                </button>
+            </div>
+        }
+
+        <div class="ez-vp-snap-group">
+            <button type="button"
+                    class="ez-btn ez-btn-xs @(State.SnapToGrid ? "ez-btn-active" : "")"
+                    title="Toggle grid snapping when drawing nodes and members"
+                    @onclick="State.ToggleSnapToGrid">
+                Snap
+            </button>
+            <input type="number"
+                   class="ez-input ez-vp-snap-input ez-mono"
+                   min="0.01"
+                   step="any"
+                   title="@($"Grid snap spacing in {State.ActiveUnits.LengthSymbol}")"
+                   aria-label="Grid snap spacing"
+                   value="@FormatGridSpacingDisplay()"
+                   @onchange="OnGridSpacingChanged" />
+            <span class="ez-vp-unit-tag">@State.ActiveUnits.LengthSymbol</span>
+        </div>
+    </div>
+
+    @* Top-Right HUD: Camera Views & Visual Overlays *@
+    <div class="ez-viewport-hud-tr">
+        <div class="ez-segmented" role="group" aria-label="Viewport camera projection">
+            <button type="button"
+                    class="ez-segmented-btn @(EffectiveCamera == ViewportCameraView.XY ? "active" : "")"
+                    title="Orthographic Front XY Elevation View"
+                    @onclick="() => SetCameraViewAsync(ViewportCameraView.XY)">
+                XY
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(EffectiveCamera == ViewportCameraView.XZ ? "active" : "")"
+                    title="Orthographic Top XZ Plan View"
+                    disabled="@(State.Dimension == AnalysisDimension.PlaneXY2D)"
+                    @onclick="() => SetCameraViewAsync(ViewportCameraView.XZ)">
+                XZ
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(EffectiveCamera == ViewportCameraView.YZ ? "active" : "")"
+                    title="Orthographic Side YZ Elevation View"
+                    disabled="@(State.Dimension == AnalysisDimension.PlaneXY2D)"
+                    @onclick="() => SetCameraViewAsync(ViewportCameraView.YZ)">
+                YZ
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(EffectiveCamera == ViewportCameraView.Iso ? "active" : "")"
+                    title="3D Isometric Perspective View"
+                    disabled="@(State.Dimension == AnalysisDimension.PlaneXY2D)"
+                    @onclick="() => SetCameraViewAsync(ViewportCameraView.Iso)">
+                Iso
+            </button>
+        </div>
+
+        <button type="button"
+                class="ez-btn ez-btn-xs"
+                title="Fit entire structural model in viewport"
+                @onclick="FitToViewAsync">
+            Fit
+        </button>
+
+        <button type="button"
+                class="ez-btn ez-btn-xs @(State.ShowGrid ? "ez-btn-active" : "")"
+                title="Toggle coordinate snap grid"
+                @onclick="State.ToggleGrid">
+            Grid
+        </button>
+
+        <button type="button"
+                class="ez-btn ez-btn-xs @(State.ShowExtrudedSections ? "ez-btn-active" : "")"
+                title="Toggle extruded 3D cross-section previews (I, HSS, Pipe, Channel, Angle, Tee, Rect)"
+                @onclick="State.ToggleExtrudedSections">
+            3D Sec
+        </button>
+
+        <button type="button"
+                class="ez-btn ez-btn-xs @(State.ShowLabels ? "ez-btn-active" : "")"
+                title="Toggle node, member, and reaction value labels"
+                @onclick="State.ToggleLabels">
+            Labels
+        </button>
+
+        <button type="button"
+                class="ez-btn ez-btn-xs @(State.ShowAppliedLoads ? "ez-btn-active" : "")"
+                title="Toggle applied nodal and member load arrows"
+                @onclick="State.ToggleAppliedLoads">
+            Loads
+        </button>
+
+        @if (State.AnalysisResult is { IsSuccess: true })
+        {
+            <button type="button"
+                    class="ez-btn ez-btn-xs @(State.ShowDeformedShape ? "ez-btn-active" : "")"
+                    title="Toggle scaled deformed shape visualization"
+                    @onclick="State.ToggleDeformedShape">
+                Deformed
+            </button>
+
+            @if (State.ShowDeformedShape)
+            {
+                <label class="ez-vp-scale-wrap" title="Adjust deformed shape scale multiplier">
+                    <span class="ez-vp-scale-lbl ez-mono">@($"{State.DeformedScaleMultiplier:F1}x")</span>
+                    <input type="range"
+                           class="ez-vp-slider"
+                           min="0.2"
+                           max="5.0"
+                           step="0.2"
+                           aria-label="Deformed shape scale multiplier"
+                           value="@State.DeformedScaleMultiplier.ToString("F1", CultureInfo.InvariantCulture)"
+                           @oninput="OnDeformedScaleChanged" />
+                </label>
+            }
+
+            <button type="button"
+                    class="ez-btn ez-btn-xs @(State.ShowReactionArrows ? "ez-btn-active" : "")"
+                    title="Toggle support reaction force & moment arrows"
+                    @onclick="State.ToggleReactionArrows">
+                Reactions
+            </button>
+
+            <select class="ez-select ez-vp-diagram-select"
+                    aria-label="Internal force or moment diagram"
+                    title="Display color-filled Axial, Shear, Moment, or Torsion diagrams along members"
+                    value="@State.ActiveDiagram"
+                    @onchange="OnDiagramChanged">
+                <option value="@ViewportDiagramKind.None">Diagram: Off</option>
+                <option value="@ViewportDiagramKind.Axial">Axial (N)</option>
+                <option value="@ViewportDiagramKind.ShearY">Shear (Vy)</option>
+                <option value="@ViewportDiagramKind.ShearZ">Shear (Vz)</option>
+                <option value="@ViewportDiagramKind.MomentZ">Moment (Mz)</option>
+                <option value="@ViewportDiagramKind.MomentY">Moment (My)</option>
+                <option value="@ViewportDiagramKind.Torsion">Torsion (T)</option>
+            </select>
+        }
+    </div>
+
+    @* Bottom-Left HUD: Live Cursor Coordinates / Selection Info / Diagram Legend *@
+    @if (State.CurrentModel.Nodes.Count > 0 || _toolMode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember || _latestLegend is not null)
+    {
+        <div class="ez-viewport-hud-bl">
+            @if (_toolMode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember && _hasCursorSnap)
+            {
+                <span class="ez-mono">
+                    @if (_toolMode == ViewportToolMode.DrawMember && _pendingStartLabel is not null)
+                    {
+                        <strong>Start @_pendingStartLabel →</strong>
+                    }
+                    else if (_toolMode == ViewportToolMode.DrawMember)
+                    {
+                        <span>Pick I-Node:</span>
+                    }
+                    else
+                    {
+                        <span>Place Node:</span>
+                    }
+                    (@FormatLen(_cursorX), @FormatLen(_cursorY), @FormatLen(_cursorZ))
+                    @if (!string.IsNullOrEmpty(_cursorSnappedNodeId))
+                    {
+                        <span class="ez-badge ez-badge-success">Snap @_cursorSnappedNodeId</span>
+                    }
+                    @if (_toolMode == ViewportToolMode.DrawMember && _pendingStartLabel is not null && _cursorSegLen > 1e-5)
+                    {
+                        <span class="ez-badge ez-badge-accent">L = @FormatLen(_cursorSegLen)</span>
+                    }
+                </span>
+            }
+            else if (State.SelectedNodeId is not null && State.CurrentModel.Nodes.TryGetValue(State.SelectedNodeId, out StructuralNode? sn))
+            {
+                <span>
+                    Node <strong>@sn.Id</strong>:
+                    (@FormatLen(sn.X.Meters), @FormatLen(sn.Y.Meters), @FormatLen(sn.Z.Meters))
+                    @if (TryGetActiveDisplacement(sn.Id, out NodalDisplacement? disp))
+                    {
+                        <span class="ez-vp-sep">|</span>
+                        <span class="ez-mono">
+                            δ=(@FormatLen(disp!.Dx.Meters, 4), @FormatLen(disp.Dy.Meters, 4), @FormatLen(disp.Dz.Meters, 4))
+                        </span>
+                    }
+                </span>
+            }
+            else if (State.SelectedMemberId is not null && State.CurrentModel.Members.TryGetValue(State.SelectedMemberId, out FrameMember? sm))
+            {
+                <span>
+                    Member <strong>@sm.Id</strong> (@sm.MemberType): @sm.StartNodeId → @sm.EndNodeId
+                    @if (State.CurrentModel.CrossSections.TryGetValue(sm.CrossSectionId, out CrossSection? sec))
+                    {
+                        <span class="ez-badge">@sec.Name</span>
+                    }
+                    @if (TryGetActiveMemberResult(sm.Id, out MemberResult? mr))
+                    {
+                        <span class="ez-vp-sep">|</span>
+                        <span class="ez-mono">
+                            |Mz|max=@State.ActiveUnits.Format(mr!.MaxAbsMomentZ, 2),
+                            |Vy|max=@State.ActiveUnits.Format(mr.MaxAbsShearY, 2)
+                        </span>
+                    }
+                </span>
+            }
+            else if (_latestLegend is not null)
+            {
+                <div class="ez-vp-legend">
+                    <strong>@_latestLegend.Title:</strong>
+                    <span class="ez-vp-swatch pos" title="Positive diagram side"></span>
+                    <span class="ez-mono">+Max: @_latestLegend.MaxDisplayValue.ToString("F2", CultureInfo.InvariantCulture) @_latestLegend.UnitSymbol</span>
+                    <span class="ez-vp-swatch neg" title="Negative diagram side"></span>
+                    <span class="ez-mono">Min: @_latestLegend.MinDisplayValue.ToString("F2", CultureInfo.InvariantCulture) @_latestLegend.UnitSymbol</span>
+                    @if (!string.IsNullOrEmpty(_latestLegend.PeakMemberId))
+                    {
+                        <span class="ez-badge ez-badge-accent">Peak: @_latestLegend.PeakMemberId</span>
+                    }
+                </div>
+            }
+            else if (State.AnalysisResult is { IsSuccess: true } && State.ShowDeformedShape && _lastMaxDispMeters > 0)
+            {
+                <span class="ez-mono">
+                    Deformed Scale: ×@(_lastEffectiveDefScale.ToString("F0", CultureInfo.InvariantCulture))
+                    (Max |δ| = @FormatLen(_lastMaxDispMeters, 4))
+                    @if (State.IsResultsStale)
+                    {
+                        <span class="ez-badge ez-badge-warning">Stale</span>
+                    }
+                </span>
+            }
+            else
+            {
+                <span>Three.js WebGL Ready — Click node/member to sync with tables, or drag &amp; drop <code>.sfea.json</code></span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private ElementReference _canvasHost;
+    private IJSObjectReference? _viewportModule;
+    private DotNetObjectReference<StructuralViewport>? _dotNetRef;
+
+    private ViewportCameraView _camera = ViewportCameraView.Iso;
+    private ViewportToolMode _toolMode = ViewportToolMode.Select;
+    private FrameMemberType _drawMemberType = FrameMemberType.Frame;
+    private bool _emptyCardDismissed;
+    private bool _isDragOver;
+    private bool _disposed;
+
+    // Live drawing HUD state
+    private bool _hasCursorSnap;
+    private double _cursorX;
+    private double _cursorY;
+    private double _cursorZ;
+    private string? _cursorSnappedNodeId;
+    private double _cursorSegLen;
+    private string? _pendingStartLabel;
+
+    // Cached scene state to avoid redundant GPU buffer rebuilds on selection-only changes
+    private SceneSignature? _lastSceneSignature;
+    private string? _lastSelectedNodeId;
+    private string? _lastSelectedMemberId;
+    private ViewportDiagramLegend? _latestLegend;
+    private double _lastMaxDispMeters;
+    private double _lastEffectiveDefScale;
+    private long _lastWorkspaceEpoch = -1;
+    private bool _pendingForceCameraFit;
+
+    private sealed record SceneSignature(
+        StructuralModel Model,
+        AnalysisDimension Dimension,
+        UnitPreset UnitPreset,
+        LinearStaticAnalysisResult? AnalysisResult,
+        string? SelectedResultCaseId,
+        bool ShowGrid,
+        bool SnapToGrid,
+        double GridSpacingMeters,
+        bool ShowExtrudedSections,
+        bool ShowDeformedShape,
+        double DeformedScaleMultiplier,
+        ViewportDiagramKind DiagramKind,
+        double DiagramScaleMultiplier,
+        bool ShowReactionArrows,
+        bool ShowAppliedLoads,
+        bool ShowLabels);
+
+    /// <summary>Invoked when the user clicks a quick template card from the empty state.</summary>
+    [Parameter] public EventCallback<StructuralTemplateKind> OnQuickTemplate { get; set; }
+
+    private ViewportCameraView EffectiveCamera =>
+        State.Dimension == AnalysisDimension.PlaneXY2D ? ViewportCameraView.XY : _camera;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        State.StateChanged += OnStateChanged;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (firstRender)
+        {
+            _viewportModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/viewport.js");
+            _dotNetRef = DotNetObjectReference.Create(this);
+            await _viewportModule.InvokeVoidAsync("mountViewport", _canvasHost, _dotNetRef);
+            await _viewportModule.InvokeVoidAsync("setCameraView", _canvasHost, EffectiveCamera.ToString());
+            await _viewportModule.InvokeVoidAsync("setToolMode", _canvasHost, _toolMode.ToString());
+            await SyncViewportAsync(forceScene: true, resetCamera: State.CurrentModel.Nodes.Count > 0);
+            return;
+        }
+
+        await SyncViewportAsync(forceScene: false, resetCamera: _pendingForceCameraFit);
+    }
+
+    private void OnStateChanged()
+    {
+        if (State.CurrentModel.Nodes.Count > 0)
+        {
+            _emptyCardDismissed = false;
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SyncViewportAsync(bool forceScene, bool resetCamera)
+    {
+        if (_viewportModule is null || _disposed)
+        {
+            return;
+        }
+
+        SceneSignature currentSig = CaptureSceneSignature();
+        bool sceneChanged = forceScene || !Equals(currentSig, _lastSceneSignature);
+        _pendingForceCameraFit = false;
+
+        if (sceneChanged)
+        {
+            bool dimChanged = _lastSceneSignature is not null && _lastSceneSignature.Dimension != currentSig.Dimension;
+            bool epochChanged = _lastWorkspaceEpoch != State.WorkspaceLoadEpoch;
+            _lastWorkspaceEpoch = State.WorkspaceLoadEpoch;
+            _lastSceneSignature = currentSig;
+
+            LoadCaseResult? activeRes = State.GetActiveResultCase();
+            string? activeCaseForLoads = !string.IsNullOrEmpty(State.SelectedResultCaseId) &&
+                                          State.CurrentModel.LoadCases.ContainsKey(State.SelectedResultCaseId)
+                ? State.SelectedResultCaseId
+                : null;
+            var renderOptions = new ViewportRenderOptions
+            {
+                ShowGrid = State.ShowGrid,
+                SnapToGrid = State.SnapToGrid,
+                GridSpacingMeters = State.GridSpacingMeters,
+                ShowExtrudedSections = State.ShowExtrudedSections,
+                ShowDeformedShape = State.ShowDeformedShape,
+                DeformedScaleMultiplier = State.DeformedScaleMultiplier,
+                DiagramKind = State.ActiveDiagram,
+                DiagramScaleMultiplier = State.DiagramScaleMultiplier,
+                ShowReactionArrows = State.ShowReactionArrows,
+                ShowAppliedLoads = State.ShowAppliedLoads,
+                ShowLabels = State.ShowLabels,
+            };
+
+            ViewportScenePayload payload = ViewportSceneBuilder.Build(
+                State.CurrentModel,
+                State.Dimension,
+                State.ActiveUnits,
+                activeRes,
+                renderOptions,
+                activeCaseForLoads);
+
+            ViewportDiagramLegend? prevLegend = _latestLegend;
+            double prevMaxDisp = _lastMaxDispMeters;
+            double prevScale = _lastEffectiveDefScale;
+
+            _latestLegend = payload.DiagramLegend;
+            _lastMaxDispMeters = payload.MaxDisplacementMeters;
+            _lastEffectiveDefScale = payload.EffectiveDeformedScale;
+
+            ViewportTransferPacket packet = payload.CreateTransferPacket();
+            await _viewportModule.InvokeVoidAsync(
+                "updateScene",
+                _canvasHost,
+                packet.Metadata,
+                packet.PackedFloatBytes,
+                resetCamera || dimChanged || (epochChanged && State.CurrentModel.Nodes.Count > 0));
+
+            _lastSelectedNodeId = State.SelectedNodeId;
+            _lastSelectedMemberId = State.SelectedMemberId;
+            await _viewportModule.InvokeVoidAsync("setSelection", _canvasHost, _lastSelectedNodeId, _lastSelectedMemberId);
+
+            if (!Equals(prevLegend, _latestLegend) ||
+                Math.Abs(prevMaxDisp - _lastMaxDispMeters) > 1e-12 ||
+                Math.Abs(prevScale - _lastEffectiveDefScale) > 1e-12)
+            {
+                StateHasChanged();
+            }
+
+            return;
+        }
+
+        if (!string.Equals(_lastSelectedNodeId, State.SelectedNodeId, StringComparison.Ordinal) ||
+            !string.Equals(_lastSelectedMemberId, State.SelectedMemberId, StringComparison.Ordinal))
+        {
+            _lastSelectedNodeId = State.SelectedNodeId;
+            _lastSelectedMemberId = State.SelectedMemberId;
+            await _viewportModule.InvokeVoidAsync("setSelection", _canvasHost, _lastSelectedNodeId, _lastSelectedMemberId);
+        }
+    }
+
+    private SceneSignature CaptureSceneSignature() => new(
+        State.CurrentModel,
+        State.Dimension,
+        State.ActiveUnits.Preset,
+        State.AnalysisResult,
+        State.SelectedResultCaseId,
+        State.ShowGrid,
+        State.SnapToGrid,
+        State.GridSpacingMeters,
+        State.ShowExtrudedSections,
+        State.ShowDeformedShape,
+        State.DeformedScaleMultiplier,
+        State.ActiveDiagram,
+        State.DiagramScaleMultiplier,
+        State.ShowReactionArrows,
+        State.ShowAppliedLoads,
+        State.ShowLabels);
+
+    private Task StartManualSketchAsync()
+    {
+        _emptyCardDismissed = true;
+        return SetToolModeAsync(ViewportToolMode.DrawMember);
+    }
+
+    private async Task SetToolModeAsync(ViewportToolMode mode)
+    {
+        _toolMode = mode;
+        _hasCursorSnap = false;
+        _pendingStartLabel = null;
+        if (mode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember)
+        {
+            _emptyCardDismissed = true;
+        }
+
+        if (_viewportModule is not null)
+        {
+            await _viewportModule.InvokeVoidAsync("setToolMode", _canvasHost, mode.ToString());
+        }
+    }
+
+    private async Task SetCameraViewAsync(ViewportCameraView view)
+    {
+        if (State.Dimension == AnalysisDimension.PlaneXY2D)
+        {
+            view = ViewportCameraView.XY;
+        }
+
+        _camera = view;
+        if (_viewportModule is not null)
+        {
+            await _viewportModule.InvokeVoidAsync("setCameraView", _canvasHost, view.ToString());
+        }
+    }
+
+    private async Task FitToViewAsync()
+    {
+        if (_viewportModule is not null)
+        {
+            await _viewportModule.InvokeVoidAsync("fitToView", _canvasHost);
+        }
+    }
+
+    private string FormatGridSpacingDisplay() =>
+        State.GetGridSpacingDisplay().ToString("G4", CultureInfo.InvariantCulture);
+
+    private void OnGridSpacingChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val))
+        {
+            State.SetGridSpacingDisplay(val);
+        }
+    }
+
+    private void OnDeformedScaleChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val))
+        {
+            State.SetDeformedScaleMultiplier(val);
+        }
+    }
+
+    private void OnDiagramChanged(ChangeEventArgs e)
+    {
+        if (e.Value is string raw && Enum.TryParse<ViewportDiagramKind>(raw, out ViewportDiagramKind kind))
+        {
+            State.SetActiveDiagram(kind);
+        }
+    }
+
+    private string FormatLen(double meters, int decimals = 2) =>
+        State.ActiveUnits.Format(Length.FromMeters(meters), decimals);
+
+    private bool TryGetActiveDisplacement(string nodeId, out NodalDisplacement? displacement)
+    {
+        displacement = null;
+        LoadCaseResult? res = State.GetActiveResultCase();
+        return res is not null && res.Displacements.TryGetValue(nodeId, out displacement);
+    }
+
+    private bool TryGetActiveMemberResult(string memberId, out MemberResult? memberResult)
+    {
+        memberResult = null;
+        LoadCaseResult? res = State.GetActiveResultCase();
+        return res is not null && res.MemberResults.TryGetValue(memberId, out memberResult);
+    }
+
+    /// <summary>Handles node picking from Three.js pointer click.</summary>
+    [JSInvokable]
+    public void HandleViewportNodePickedAsync(string nodeId) => State.SelectNode(nodeId);
+
+    /// <summary>Handles member picking from Three.js pointer click.</summary>
+    [JSInvokable]
+    public void HandleViewportMemberPickedAsync(string memberId) => State.SelectMember(memberId);
+
+    /// <summary>Clears active node/member selection when clicking empty canvas space.</summary>
+    [JSInvokable]
+    public void HandleViewportSelectionClearedAsync() => State.ClearSelection();
+
+    /// <summary>Updates live snapped cursor readout during interactive node/member drawing.</summary>
+    [JSInvokable]
+    public void HandleViewportCursorMoveAsync(double xMeters, double yMeters, double zMeters, string? snappedNodeId, double segLenMeters)
+    {
+        _hasCursorSnap = true;
+        _cursorX = xMeters;
+        _cursorY = yMeters;
+        _cursorZ = zMeters;
+        _cursorSnappedNodeId = snappedNodeId;
+        _cursorSegLen = segLenMeters;
+        StateHasChanged();
+    }
+
+    /// <summary>Records start joint metadata when beginning a member draw chain.</summary>
+    [JSInvokable]
+    public void HandleViewportMemberStartAsync(double xMeters, double yMeters, double zMeters, string? snappedNodeId)
+    {
+        _pendingStartLabel = snappedNodeId ?? $"({FormatLen(xMeters)}, {FormatLen(yMeters)})";
+        StateHasChanged();
+    }
+
+    /// <summary>Clears the active member draw chain state when cancelled with Esc or right-click.</summary>
+    [JSInvokable]
+    public void HandleViewportDrawCancelledAsync()
+    {
+        _pendingStartLabel = null;
+        _cursorSegLen = 0.0;
+        StateHasChanged();
+    }
+
+    /// <summary>Places or selects a structural node at the snapped Three.js cursor position.</summary>
+    [JSInvokable]
+    public void HandleViewportDrawNodeAsync(double xMeters, double yMeters, double zMeters, string? snappedNodeId)
+    {
+        ViewportDrawResult res = ViewportInteractiveMutator.CreateNodeCommand(
+            State.CurrentModel,
+            State.Dimension,
+            xMeters,
+            yMeters,
+            zMeters,
+            snappedNodeId);
+
+        if (res.Command is not null)
+        {
+            State.ExecuteCommand(res.Command);
+        }
+
+        if (res.PrimaryId is not null)
+        {
+            State.SelectNode(res.PrimaryId);
+        }
+    }
+
+    /// <summary>Creates a frame or truss member between two snapped viewport points.</summary>
+    [JSInvokable]
+    public string? HandleViewportDrawMemberAsync(
+        string? startNodeId,
+        double startX,
+        double startY,
+        double startZ,
+        string? endNodeId,
+        double endX,
+        double endY,
+        double endZ)
+    {
+        ViewportDrawResult res = ViewportInteractiveMutator.CreateMemberCommand(
+            State.CurrentModel,
+            State.Dimension,
+            startNodeId,
+            startX,
+            startY,
+            startZ,
+            endNodeId,
+            endX,
+            endY,
+            endZ,
+            _drawMemberType);
+
+        if (res.Command is not null)
+        {
+            State.ExecuteCommand(res.Command);
+        }
+
+        if (res.PrimaryId is not null)
+        {
+            State.SelectMember(res.PrimaryId);
+        }
+
+        _pendingStartLabel = res.EndNodeId;
+        return res.EndNodeId;
+    }
+
+    /// <summary>Updates drag-and-drop visual overlay state from JS dragenter/dragleave events.</summary>
+    [JSInvokable]
+    public void HandleViewportDragStateAsync(bool isDragOver)
+    {
+        if (_isDragOver != isDragOver)
+        {
+            _isDragOver = isDragOver;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Loads a dropped <c>.sfea.json</c> file directly in the browser without server upload.</summary>
+    [JSInvokable]
+    public void HandleViewportFileDropAsync(string fileName, string jsonText)
+    {
+        _isDragOver = false;
+        if (State.TryImportSfeaJson(jsonText, fileName, out _))
+        {
+            _emptyCardDismissed = false;
+            _pendingForceCameraFit = true;
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>Reports a drag-and-drop file error to the application status bar.</summary>
+    [JSInvokable]
+    public void HandleViewportDropErrorAsync(string errorMessage)
+    {
+        _isDragOver = false;
+        State.SetStatusError(errorMessage);
+        StateHasChanged();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        State.StateChanged -= OnStateChanged;
+
+        if (_viewportModule is not null)
+        {
+            try
+            {
+                await _viewportModule.InvokeVoidAsync("disposeViewport", _canvasHost);
+                await _viewportModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // Ignore during circuit teardown.
+            }
+            catch (JSException)
+            {
+                // Ignore if DOM element was already detached.
+            }
+        }
+
+        _dotNetRef?.Dispose();
+    }
+}

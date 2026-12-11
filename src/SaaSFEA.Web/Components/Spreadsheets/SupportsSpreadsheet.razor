@@ -7,6 +7,7 @@
                  Columns="Columns"
                  RowKeySelector="s => s.Id"
                  Units="State.ActiveUnits"
+                 RowHighlightPredicate="s => string.Equals(s.NodeId, State.SelectedNodeId, StringComparison.Ordinal)"
                  Validations="Validations"
                  AddRowLabel="+ Add Support"
                  EmptyMessage="No supports defined yet. Add supports or paste boundary conditions from Excel."

@@ -155,6 +155,17 @@ public static class ModelSerializationService
         SfeaDocumentDto doc = JsonSerializer.Deserialize<SfeaDocumentDto>(json, JsonOptions)
             ?? throw new InvalidDataException("Invalid or empty .sfea.json document.");
 
+        bool hasKnownSchema = !string.IsNullOrWhiteSpace(doc.Schema) &&
+                              doc.Schema.StartsWith("sfea-", StringComparison.OrdinalIgnoreCase);
+        bool hasStructuralContent = doc.Nodes is not null ||
+                                    doc.Members is not null ||
+                                    doc.Materials is not null ||
+                                    doc.CrossSections is not null;
+        if (!hasKnownSchema && !hasStructuralContent)
+        {
+            throw new InvalidDataException("File does not match the SaaSFEA .sfea.json schema (missing 'schema': 'sfea-v1').");
+        }
+
         StructuralModel model = StructuralModel.Empty with
         {
             Metadata = doc.Metadata is null
@@ -375,7 +386,7 @@ public static class ModelSerializationService
 
     private sealed class SfeaDocumentDto
     {
-        public string Schema { get; set; } = "sfea-v1";
+        public string? Schema { get; set; }
         public AnalysisDimension Dimension { get; set; }
         public MetadataDto? Metadata { get; set; }
         public List<NodeDto>? Nodes { get; set; }
