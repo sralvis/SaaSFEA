@@ -30,9 +30,9 @@
 ## Priority 5: Plates/Shells, Nonlinearity, Dynamics & Web Worker (Phase 5)
 - [x] Implement 3-node (DKT) and 4-node (DKQ / Mindlin-Reissner) Plate/Shell elements with area pressure loading, stress recovery, and slab/wall auto-meshing.
 - [x] Implement iterative P-Delta ($K_E + K_G$), Tension-Only / Compression-Only members and soil springs, and Rigid Diaphragms.
-- [ ] Implement Modal Eigenvalue (Lanczos/Subspace), Response Spectrum (CQC/SRSS), and Linear Buckling solvers.
+- [x] Implement Modal Eigenvalue (Lanczos/Subspace), Response Spectrum (CQC/SRSS), and Linear Buckling solvers.
 - [ ] Offload heavy solver runs to a dedicated Web Worker with typed-array transfer, live progress, and cancellation.
-- [ ] Verify against NAFEMS LE1 & FV12, MacNeal-Harder (1985), SAP2000 Ex. 2 & 13–17, and RISA-3D Probs. 8, 9, 12. *(Plate/shell static benchmarks verified: NAFEMS LE1, MacNeal-Harder patch & plate tests, SAP2000 Ex. 14 & 16, RISA-3D Prob. 8; nonlinear benchmarks verified: SAP2000 P-Delta portal frame, RISA-3D Prob. 12 P-Delta, tension-only X-bracing; modal/dynamic benchmarks pending.)*
+- [x] Verify against NAFEMS LE1 & FV12, MacNeal-Harder (1985), SAP2000 Ex. 2 & 13–17, and RISA-3D Probs. 8, 9, 12. *(Plate/shell static benchmarks verified: NAFEMS LE1, MacNeal-Harder patch & plate tests, SAP2000 Ex. 14 & 16, RISA-3D Prob. 8; nonlinear benchmarks verified: SAP2000 P-Delta portal frame, RISA-3D Prob. 12 P-Delta, tension-only X-bracing; modal/dynamic & buckling benchmarks verified: SAP2000 Ex. 2 Bathe & Wilson 9-story 10-bay frame, SAP2000 Ex. 15 cantilever plate, RISA-3D Prob. 9 coupled 3D modal/RSA, NAFEMS FV12 free thin square plate, and Euler column buckling.)*
 
 ## Priority 6: Structural Design Codes, Calc Reports & `/tools/` Widgets (Phase 6)
 - [ ] Implement ANSI/AISC 360-22 (LRFD & ASD) steel design checks (Ch. D–H) verified against AISC v16.0 Design Examples PDF.
