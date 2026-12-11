@@ -1,0 +1,69 @@
+; SAP2000 $2k Cylindrical Space Frame with Area Elements and Custom Table
+
+TABLE:  "PROGRAM CONTROL"
+   ProgramName=SAP2000   CurrUnits="KN, m, C"
+
+TABLE:  "JOINT COORDINATES"
+   Joint=B1   CoordSys=GLOBAL   CoordType=Cylindrical   XorR=5.0   Y=0     Z=0
+   Joint=B2   CoordSys=GLOBAL   CoordType=Cylindrical   XorR=5.0   Y=90    Z=0
+   Joint=B3   CoordSys=GLOBAL   CoordType=Cylindrical   XorR=5.0   Y=180   Z=0
+   Joint=B4   CoordSys=GLOBAL   CoordType=Cylindrical   XorR=5.0   Y=270   Z=0
+   Joint=T1   CoordSys=GLOBAL   CoordType=Cylindrical   XorR=5.0   Y=0     Z=4.0
+   Joint=T2   CoordSys=GLOBAL   CoordType=Cylindrical   XorR=5.0   Y=90    Z=4.0
+   Joint=T3   CoordSys=GLOBAL   CoordType=Cylindrical   XorR=5.0   Y=180   Z=4.0
+   Joint=T4   CoordSys=GLOBAL   CoordType=Cylindrical   XorR=5.0   Y=270   Z=4.0
+
+TABLE:  "JOINT RESTRAINT ASSIGNMENTS"
+   Joint=B1   U1=Yes   U2=Yes   U3=Yes   R1=No    R2=No    R3=No
+   Joint=B2   U1=Yes   U2=Yes   U3=Yes   R1=No    R2=No    R3=No
+   Joint=B3   U1=Yes   U2=Yes   U3=Yes   R1=No    R2=No    R3=No
+   Joint=B4   U1=Yes   U2=Yes   U3=Yes   R1=No    R2=No    R3=No
+
+TABLE:  "MATERIAL PROPERTIES 02"
+   Material=TIMBER_ORTHO   Type=Wood   SymType=Orthotropic   UnitMass=0.55   E1=12000000   E2=1000000   E3=800000   U12=0.35   U13=0.35   U23=0.40   G12=750000   G13=700000   G23=100000   A1=4.5E-06   A2=3.0E-05   A3=3.0E-05
+   Material=S355   Type=Steel   SymType=Isotropic   UnitMass=7.85   E1=210000000   U12=0.3   A1=1.2E-05
+
+TABLE:  "FRAME SECTION PROPERTIES 01"
+   SectionName=IPE200   Material=S355   Shape="I/Wide Flange"
+
+TABLE:  "CONNECTIVITY - FRAME"
+   Frame=C1   JointI=B1   JointJ=T1
+   Frame=C2   JointI=B2   JointJ=T2
+   Frame=C3   JointI=B3   JointJ=T3
+   Frame=C4   JointI=B4   JointJ=T4
+   Frame=G1   JointI=T1   JointJ=T2
+   Frame=G2   JointI=T2   JointJ=T3
+   Frame=G3   JointI=T3   JointJ=T4
+   Frame=G4   JointI=T4   JointJ=T1
+
+TABLE:  "CONNECTIVITY - AREA"
+   Area=WALL1   NumJoints=4   Joint1=B1   Joint2=B2   Joint3=T2   Joint4=T1
+   Area=ROOF1   NumJoints=4   Joint1=T1   Joint2=T2   Joint3=T3   Joint4=T4
+
+TABLE:  "FRAME SECTION ASSIGNMENTS"
+   Frame=C1   AnalSect=IPE200   MatProp=S355
+   Frame=C2   AnalSect=IPE200   MatProp=S355
+   Frame=C3   AnalSect=IPE200   MatProp=S355
+   Frame=C4   AnalSect=IPE200   MatProp=S355
+   Frame=G1   AnalSect=IPE200   MatProp=Default
+   Frame=G2   AnalSect=IPE200   MatProp=Default
+   Frame=G3   AnalSect=IPE200   MatProp=Default
+   Frame=G4   AnalSect=IPE200   MatProp=Default
+
+TABLE:  "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL"
+   Frame=C1   Angle=45
+
+TABLE:  "LOAD PATTERN DEFINITIONS"
+   LoadPat=DL   DesignType=DEAD   SelfWtMult=1
+
+TABLE:  "FRAME LOADS - DISTRIBUTED"
+   Frame=G1   LoadPat=DL   CoordSys=LOCAL   Type=Force   Dir=2   DistType=AbsDist   AbsDistA=1.0   AbsDistB=6.0   FOverLA=-12.0   FOverLB=-12.0
+   Frame=G2   LoadPat=DL   CoordSys=GLOBAL   Type=Moment   Dir=Z   DistType=RelDist   RelDistA=0   RelDistB=1   FOverLA=5.0   FOverLB=5.0
+
+TABLE:  "FRAME LOADS - POINT"
+   Frame=G3   LoadPat=DL   CoordSys=GLOBAL   Type=Force   Dir=Gravity   DistType=AbsDist   AbsDist=3.53553390593274   Val=25.0
+
+TABLE:  "CUSTOM DESIGN SETTINGS"
+   Foo=Bar
+
+END TABLE DATA

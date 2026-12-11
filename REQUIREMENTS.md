@@ -14,7 +14,7 @@
 | `FR-2.4` | 3-node (DKT) and 4-node (DKQ/Mindlin-Reissner) Plate/Shell elements verified against NAFEMS LE1/FV12 & MacNeal-Harder | `SaaSFEA.Core` | Phase 5 | Planned |
 | `FR-2.5` | Second-order P-Delta, Tension/Compression-only members & springs, and Rigid Diaphragms | `SaaSFEA.Core` | Phase 5 | Planned |
 | `FR-2.6` | Modal eigenvalue (Lanczos/Subspace), Response Spectrum (CQC/SRSS), and Linear Buckling solvers | `SaaSFEA.Core` | Phase 5 | Planned |
-| `FR-3.1` | Client-side SAP2000 (`.s2k` / `$2k`) bidirectional parser & exporter with diagnostics | `SaaSFEA.IO` | Phase 4 | Planned |
+| `FR-3.1` | Client-side SAP2000 (`.s2k` / `$2k`) bidirectional parser & exporter with diagnostics | `SaaSFEA.IO` | Phase 4 | Implemented |
 | `FR-3.2` | Client-side RISA-3D / RISA-2D (`.r3d` / `.r2d`) bidirectional parser & exporter with physical member meshing | `SaaSFEA.IO` | Phase 4 | Planned |
 | `FR-3.3` | Client-side STAAD.Pro (`.std`) bidirectional parser & exporter with `UNIT` switching and `REPEAT`/`TO` expansion | `SaaSFEA.IO` | Phase 4 | Planned |
 | `FR-3.4` | Embedded AISC v16.0, CISC/EN, and NDS shape & material databases plus native `.sfea.json` serialization | `SaaSFEA.IO` | Phase 4 | Planned |

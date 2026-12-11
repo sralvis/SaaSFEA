@@ -1,0 +1,71 @@
+File C:\Models\PortalFrame2D.sdb was saved on 12/11/2026 at 08:00:00
+
+TABLE:  "PROGRAM CONTROL"
+   ProgramName=SAP2000   Version=24.2.0   ProgLevel=Ultimate   CurrUnits="Kip, in, F"   SteelCode="AISC 360-16"
+
+TABLE:  "PROJECT INFORMATION"
+   ModelName="2D Steel Portal Frame Golden Benchmark"
+
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0     Y=0   Z=0     SpecialJt=Yes
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0     Y=0   Z=144   SpecialJt=Yes
+   Joint=3   CoordSys=GLOBAL   CoordType=Cartesian   XorR=240   Y=0   Z=144   SpecialJt=Yes
+   Joint=4   CoordSys=GLOBAL   CoordType=Cartesian   XorR=240   Y=0   Z=0     SpecialJt=Yes
+
+TABLE:  "JOINT RESTRAINT ASSIGNMENTS"
+   Joint=1   U1=Yes   U2=Yes   U3=Yes   R1=Yes   R2=Yes   R3=Yes
+   Joint=4   U1=Yes   U2=Yes   U3=Yes   R1=Yes   R2=Yes   R3=Yes
+
+TABLE:  "MATERIAL PROPERTIES 01 - GENERAL"
+   Material=A992Fy50   Type=Steel   SymType=Isotropic
+
+TABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"
+   Material=A992Fy50   UnitWeight=0.0002835648   UnitMass=7.344542E-07   E1=29000   G12=11153.8461538462   U12=0.3   A1=6.5E-06
+
+TABLE:  "MATERIAL PROPERTIES 03A - STEEL DATA"
+   Material=A992Fy50   Fy=50   Fu=65
+
+TABLE:  "FRAME SECTION PROPERTIES 01 - GENERAL"
+   SectionName=W14X90   Material=A992Fy50   Shape="I/Wide Flange"   _
+      t3=14.02   t2=14.52   tf=0.71   tw=0.44   Area=26.5   TorsConst=4.06   _
+      I33=999   I22=362   AS2=6.17   AS3=17.2   S33=143   S22=49.9   Z33=157   Z22=75.6
+   SectionName=W18X50   Material=A992Fy50   Shape="I/Wide Flange"   _
+      t3=18.0    t2=7.50    tf=0.57   tw=0.355  Area=14.7   TorsConst=1.24   _
+      I33=800   I22=40.1  AS2=6.39   AS3=7.13   S33=88.9  S22=10.7   Z33=101   Z22=16.6
+
+TABLE:  "CONNECTIVITY - FRAME"
+   Frame=COL_L   JointI=1   JointJ=2   IsCurved=No
+   Frame=BEAM    JointI=2   JointJ=3   IsCurved=No
+   Frame=COL_R   JointI=4   JointJ=3   IsCurved=No
+
+TABLE:  "FRAME SECTION ASSIGNMENTS"
+   Frame=COL_L   SectionType="I/Wide Flange"   AutoSelect=N.A.   AnalSect=W14X90   MatProp=Default
+   Frame=BEAM    SectionType="I/Wide Flange"   AutoSelect=N.A.   AnalSect=W18X50   MatProp=A992Fy50
+   Frame=COL_R   SectionType="I/Wide Flange"   AutoSelect=N.A.   AnalSect=W14X90   MatProp=Default
+
+TABLE:  "FRAME RELEASES 1 - GENERAL"
+   Frame=BEAM   PI=No   V2I=No   V3I=No   TI=No   M2I=No   M3I=No   PJ=No   V2J=No   V3J=No   TJ=No   M2J=No   M3J=Yes
+
+TABLE:  "LOAD PATTERN DEFINITIONS"
+   LoadPat=DEAD   DesignType=DEAD   SelfWtMult=1
+   LoadPat=LIVE   DesignType=LIVE   SelfWtMult=0
+   LoadPat=WIND   DesignType=WIND   SelfWtMult=0
+
+TABLE:  "JOINT LOADS - FORCE"
+   Joint=2   LoadPat=WIND   CoordSys=GLOBAL   F1=10   F2=0   F3=0   M1=0   M2=0   M3=0
+
+TABLE:  "FRAME LOADS - DISTRIBUTED"
+   Frame=BEAM   LoadPat=DEAD   CoordSys=GLOBAL   Type=Force   Dir=Gravity   DistType=RelDist   RelDistA=0   RelDistB=1   FOverLA=0.1   FOverLB=0.1
+   Frame=BEAM   LoadPat=LIVE   CoordSys=GLOBAL   Type=Force   Dir=Gravity   DistType=RelDist   RelDistA=0.25   RelDistB=0.75   FOverLA=0.15   FOverLB=0.30
+
+TABLE:  "FRAME LOADS - POINT"
+   Frame=BEAM   LoadPat=LIVE   CoordSys=GLOBAL   Type=Force   Dir=Gravity   DistType=RelDist   RelDist=0.5   Val=20
+
+TABLE:  "COMBINATION DEFINITIONS"
+   ComboName=COMB1_LRFD   ComboType="Linear Add"   AutoDesign=No   CaseType="Linear Static"   CaseName=DEAD   ScaleFactor=1.2
+   ComboName=COMB1_LRFD   CaseType="Linear Static"   CaseName=LIVE   ScaleFactor=1.6
+   ComboName=COMB2_LRFD   ComboType="Linear Add"   AutoDesign=No   CaseType="Linear Static"   CaseName=DEAD   ScaleFactor=1.2
+   ComboName=COMB2_LRFD   CaseType="Linear Static"   CaseName=WIND   ScaleFactor=1.0
+   ComboName=COMB2_LRFD   CaseType="Linear Static"   CaseName=LIVE   ScaleFactor=0.5
+
+END TABLE DATA
