@@ -1,0 +1,113 @@
+@inject ModelStateService State
+
+@if (IsOpen)
+{
+    <div class="ez-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ez-io-title">
+        <div class="ez-modal">
+            <div class="ez-modal-header">
+                <span id="ez-io-title" class="ez-modal-title">
+                    @(Mode == IoModalMode.Import ? "Import Structural Model" : "Export Structural Model")
+                </span>
+                <button type="button" class="ez-btn ez-btn-ghost ez-btn-icon" title="Close dialog" @onclick="Close">✕</button>
+            </div>
+
+            <div class="ez-modal-body">
+                @if (Mode == IoModalMode.Import)
+                {
+                    <p class="ez-io-desc">
+                        Load a canonical <code>.sfea.json</code> model directly in your browser (100% client-side, zero server upload).
+                        Native text translators for <code>.s2k</code>, <code>.r3d/.r2d</code>, and <code>.std</code> are scheduled in Phase 4.
+                    </p>
+
+                    <label class="ez-dropzone" for="ez-modal-file-input">
+                        <span class="ez-dropzone-title">Click to choose a <code>.sfea.json</code> file</span>
+                        <span class="ez-dropzone-sub">Canonical SI JSON schema (<code>sfea-v1</code>)</span>
+                        <InputFile id="ez-modal-file-input"
+                                   accept=".sfea.json,.json"
+                                   OnChange="OnFileSelected"
+                                   style="display:none" />
+                    </label>
+
+                    @if (!string.IsNullOrEmpty(_errorMessage))
+                    {
+                        <div class="ez-io-error">@_errorMessage</div>
+                    }
+                }
+                else
+                {
+                    <p class="ez-io-desc">
+                        Download the current structural model in canonical SI <code>.sfea.json</code> format
+                        (<code>@State.GetSuggestedFileName()</code>).
+                    </p>
+
+                    <div class="ez-io-summary">
+                        <span>Nodes: <strong>@State.CurrentModel.Nodes.Count</strong></span>
+                        <span>Members: <strong>@State.CurrentModel.Members.Count</strong></span>
+                        <span>Supports: <strong>@State.CurrentModel.Supports.Count</strong></span>
+                        <span>Load Cases: <strong>@State.CurrentModel.LoadCases.Count</strong></span>
+                        <span>Combinations: <strong>@State.CurrentModel.LoadCombinations.Count</strong></span>
+                    </div>
+                }
+            </div>
+
+            <div class="ez-modal-footer">
+                <button type="button" class="ez-btn" @onclick="Close">Close</button>
+                @if (Mode == IoModalMode.Export)
+                {
+                    <button type="button" class="ez-btn ez-btn-primary" @onclick="TriggerExport">
+                        ⬇ Download .sfea.json
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Determines whether the modal displays Import or Export controls.</summary>
+    public enum IoModalMode { Import, Export }
+
+    private string? _errorMessage;
+
+    /// <summary>Gets or sets whether the modal is open.</summary>
+    [Parameter] public bool IsOpen { get; set; }
+
+    /// <summary>Gets or sets the modal mode.</summary>
+    [Parameter] public IoModalMode Mode { get; set; } = IoModalMode.Import;
+
+    /// <summary>Invoked when the user triggers a .sfea.json download.</summary>
+    [Parameter] public EventCallback OnDownloadSfeaJson { get; set; }
+
+    /// <summary>Invoked when the modal closes.</summary>
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _errorMessage = null;
+        IBrowserFile file = e.File;
+        try
+        {
+            using Stream stream = file.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024);
+            using var reader = new StreamReader(stream);
+            string json = await reader.ReadToEndAsync();
+            State.ImportSfeaJson(json, file.Name);
+            await Close();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Unable to load '{file.Name}': {ex.Message}";
+        }
+    }
+
+    private async Task TriggerExport()
+    {
+        await OnDownloadSfeaJson.InvokeAsync();
+        await Close();
+    }
+
+    private Task Close()
+    {
+        _errorMessage = null;
+        return OnClosed.InvokeAsync();
+    }
+}

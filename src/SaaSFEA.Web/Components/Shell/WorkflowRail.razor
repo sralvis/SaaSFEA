@@ -1,0 +1,72 @@
+@inject ModelStateService State
+
+<aside class="ez-rail @(State.IsRailCollapsed ? "collapsed" : "expanded")"
+       aria-label="10-step structural engineering workflow">
+    <div class="ez-rail-header">
+        @if (!State.IsRailCollapsed)
+        {
+            <span class="ez-rail-title">WORKFLOW</span>
+        }
+        <button type="button"
+                class="ez-btn ez-btn-ghost ez-btn-icon"
+                title="@(State.IsRailCollapsed ? "Expand 10-step workflow rail" : "Collapse workflow rail to icons")"
+                aria-expanded="@(!State.IsRailCollapsed)"
+                @onclick="State.ToggleRailCollapsed">
+            <span>@(State.IsRailCollapsed ? "»" : "«")</span>
+        </button>
+    </div>
+
+    <nav class="ez-rail-steps">
+        @foreach (WorkflowStepDefinition step in WorkflowStepCatalog.All)
+        {
+            bool isActive = State.ActiveStep == step.Id;
+            (StepBadgeStatus badgeStatus, string badgeText) = State.GetStepBadge(step.Id);
+            string badgeClass = badgeStatus switch
+            {
+                StepBadgeStatus.Complete => "ez-badge-success",
+                StepBadgeStatus.Warning => "ez-badge-warning",
+                StepBadgeStatus.Upcoming => "ez-badge-accent",
+                _ => string.Empty,
+            };
+
+            <button type="button"
+                    class="ez-rail-step @(isActive ? "active" : "")"
+                    title="@step.Tooltip"
+                    aria-current="@(isActive ? "step" : null)"
+                    @onclick="() => State.SetActiveStep(step.Id)">
+                <span class="ez-step-num ez-mono">@step.Number</span>
+
+                @if (!State.IsRailCollapsed)
+                {
+                    <span class="ez-step-label">@step.Title</span>
+                    <span class="ez-badge @badgeClass">@badgeText</span>
+                }
+                else if (badgeStatus == StepBadgeStatus.Warning)
+                {
+                    <span class="ez-step-dot ez-dot-warning" aria-hidden="true"></span>
+                }
+                else if (badgeStatus == StepBadgeStatus.Complete)
+                {
+                    <span class="ez-step-dot ez-dot-success" aria-hidden="true"></span>
+                }
+            </button>
+        }
+    </nav>
+
+    @if (!State.IsRailCollapsed)
+    {
+        <div class="ez-rail-footer">
+            <button type="button"
+                    class="ez-btn ez-rail-wizard-btn"
+                    title="Open Quick Structural Template Wizard (2D Beam, 2D Truss, 2D Portal Frame, 3D Space Frame)"
+                    @onclick="OnOpenTemplatesRequested">
+                <span>⚡ Quick Templates</span>
+            </button>
+        </div>
+    }
+</aside>
+
+@code {
+    /// <summary>Invoked when the user clicks the Quick Templates footer button.</summary>
+    [Parameter] public EventCallback OnOpenTemplatesRequested { get; set; }
+}

@@ -1,0 +1,776 @@
+@using System.Globalization
+@inject ModelStateService State
+
+<section class="ez-dock-panel @DockCssClass" aria-label="Dockable spreadsheet and inspector panel">
+    <div class="ez-dock-header">
+        <div class="ez-dock-title-group">
+            <span class="ez-badge ez-badge-accent">Step @ActiveStepDef.Number</span>
+            <span class="ez-dock-title">@ActiveStepDef.Title</span>
+        </div>
+
+        <div class="ez-dock-tabs" role="tablist" aria-label="Panel sub-views">
+            @if (State.ActiveStep == WorkflowStepId.LoadsAndCombos)
+            {
+                <button type="button" class="ez-dock-tab @(_loadSubTab == LoadSubTab.Cases ? "active" : "")"
+                        @onclick="() => _loadSubTab = LoadSubTab.Cases">
+                    Load Cases (@State.CurrentModel.LoadCases.Count)
+                </button>
+                <button type="button" class="ez-dock-tab @(_loadSubTab == LoadSubTab.Nodal ? "active" : "")"
+                        @onclick="() => _loadSubTab = LoadSubTab.Nodal">
+                    Nodal Loads (@State.CurrentModel.NodalLoads.Count)
+                </button>
+                <button type="button" class="ez-dock-tab @(_loadSubTab == LoadSubTab.MemberDist ? "active" : "")"
+                        @onclick="() => _loadSubTab = LoadSubTab.MemberDist">
+                    Member Loads (@(State.CurrentModel.MemberDistributedLoads.Count + State.CurrentModel.MemberPointLoads.Count))
+                </button>
+                <button type="button" class="ez-dock-tab @(_loadSubTab == LoadSubTab.Combos ? "active" : "")"
+                        @onclick="() => _loadSubTab = LoadSubTab.Combos">
+                    Combinations (@State.CurrentModel.LoadCombinations.Count)
+                </button>
+            }
+            else if (State.ActiveStep == WorkflowStepId.Results)
+            {
+                <button type="button" class="ez-dock-tab @(_resultSubTab == ResultSubTab.Displacements ? "active" : "")"
+                        @onclick="() => _resultSubTab = ResultSubTab.Displacements">
+                    Displacements
+                </button>
+                <button type="button" class="ez-dock-tab @(_resultSubTab == ResultSubTab.Reactions ? "active" : "")"
+                        @onclick="() => _resultSubTab = ResultSubTab.Reactions">
+                    Reactions
+                </button>
+                <button type="button" class="ez-dock-tab @(_resultSubTab == ResultSubTab.MemberForces ? "active" : "")"
+                        @onclick="() => _resultSubTab = ResultSubTab.MemberForces">
+                    Member Forces
+                </button>
+            }
+        </div>
+
+        <div class="ez-dock-actions">
+            <button type="button"
+                    class="ez-btn ez-btn-ghost ez-btn-icon @(State.DockMode == PanelDockMode.Bottom ? "ez-btn-active" : "")"
+                    title="Dock spreadsheet panel to bottom"
+                    @onclick="() => State.SetDockMode(PanelDockMode.Bottom)">
+                ⬓
+            </button>
+            <button type="button"
+                    class="ez-btn ez-btn-ghost ez-btn-icon @(State.DockMode == PanelDockMode.Right ? "ez-btn-active" : "")"
+                    title="Dock spreadsheet panel to right split"
+                    @onclick="() => State.SetDockMode(PanelDockMode.Right)">
+                ◨
+            </button>
+            <button type="button"
+                    class="ez-btn ez-btn-ghost ez-btn-icon @(State.DockMode == PanelDockMode.Maximized ? "ez-btn-active" : "")"
+                    title="Maximize spreadsheet panel"
+                    @onclick="ToggleMaximize">
+                ⛶
+            </button>
+            <button type="button"
+                    class="ez-btn ez-btn-ghost ez-btn-icon"
+                    title="@(State.DockMode == PanelDockMode.Collapsed ? "Expand spreadsheet panel" : "Collapse spreadsheet panel")"
+                    @onclick="ToggleCollapse">
+                @(State.DockMode == PanelDockMode.Collapsed ? "▲" : "▼")
+            </button>
+        </div>
+    </div>
+
+    @if (State.DockMode != PanelDockMode.Collapsed)
+    {
+        <div class="ez-dock-body">
+            @switch (State.ActiveStep)
+            {
+                case WorkflowStepId.ProjectAndUnits:
+                    <div class="ez-inspector-form">
+                        <div class="ez-form-row">
+                            <label class="ez-field">
+                                <span>Project Title</span>
+                                <input class="ez-input"
+                                       value="@State.CurrentModel.Metadata.Title"
+                                       @onchange="OnTitleChanged" />
+                            </label>
+                            <label class="ez-field">
+                                <span>Unit System</span>
+                                <select class="ez-select"
+                                        value="@State.ActiveUnits.Preset"
+                                        @onchange="OnUnitChanged">
+                                    @foreach (UnitSystem u in UnitSystem.AllPresets)
+                                    {
+                                        <option value="@u.Preset">@u.Name (@u.LengthSymbol, @u.ForceSymbol, @u.StressSymbol)</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="ez-field">
+                                <span>Gravity (m/s²)</span>
+                                <input type="number" step="0.0001" min="0" class="ez-input ez-mono"
+                                       value="@State.CurrentModel.Metadata.GravityMetersPerSecondSquared.ToString("G6", CultureInfo.InvariantCulture)"
+                                       @onchange="OnGravityChanged" />
+                            </label>
+                        </div>
+                        <div class="ez-form-row">
+                            <label class="ez-field ez-field-wide">
+                                <span>Project Notes / Description</span>
+                                <input class="ez-input"
+                                       value="@State.CurrentModel.Metadata.Description"
+                                       placeholder="Enter engineering assumptions, design codes, or project notes..."
+                                       @onchange="OnDescriptionChanged" />
+                            </label>
+                        </div>
+                        <div class="ez-unit-summary">
+                            <span>Active Display Units:</span>
+                            <code>Length: @State.ActiveUnits.LengthSymbol</code>
+                            <code>Force: @State.ActiveUnits.ForceSymbol</code>
+                            <code>Moment: @State.ActiveUnits.MomentSymbol</code>
+                            <code>Stress: @State.ActiveUnits.StressSymbol</code>
+                            <code>Dist. Load: @State.ActiveUnits.DistributedLoadSymbol</code>
+                            <code>Area: @State.ActiveUnits.AreaSymbol</code>
+                            <code>Inertia: @State.ActiveUnits.InertiaSymbol</code>
+                        </div>
+                    </div>
+                    break;
+
+                case WorkflowStepId.Materials:
+                    <div class="ez-panel-toolbar">
+                        <span class="ez-panel-hint">Canonical SI properties converted live to <strong>@State.ActiveUnits.StressSymbol</strong>.</span>
+                        <div class="ez-panel-btn-row">
+                            <button type="button" class="ez-btn" @onclick="() => AddPresetMaterial(MaterialPresets.SteelA992())">+ ASTM A992</button>
+                            <button type="button" class="ez-btn" @onclick="() => AddPresetMaterial(MaterialPresets.SteelA36())">+ ASTM A36</button>
+                            <button type="button" class="ez-btn" @onclick="() => AddPresetMaterial(MaterialPresets.Concrete4000Psi())">+ 4ksi Concrete</button>
+                            <button type="button" class="ez-btn" @onclick="() => AddPresetMaterial(MaterialPresets.WoodDouglasFirLarch())">+ DFL Wood</button>
+                        </div>
+                    </div>
+                    <div class="ez-table-wrap">
+                        <table class="ez-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Name</th>
+                                    <th>Category</th>
+                                    <th>E (@State.ActiveUnits.StressSymbol)</th>
+                                    <th>G (@State.ActiveUnits.StressSymbol)</th>
+                                    <th>Density (kg/m³)</th>
+                                    <th>Fy / f'c (@State.ActiveUnits.StressSymbol)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (Material mat in State.CurrentModel.Materials.Values.OrderBy(m => m.Id, StringComparer.Ordinal))
+                                {
+                                    Stress? strength = mat.YieldStrength ?? mat.CompressiveStrength;
+                                    <tr>
+                                        <td class="ez-mono">@mat.Id</td>
+                                        <td>@mat.Name</td>
+                                        <td>@mat.Category</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(mat.LongitudinalElasticModulus))</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(mat.EffectiveShearModulus))</td>
+                                        <td class="ez-mono">@Fmt(mat.DensityKgPerCubicMeter, 1)</td>
+                                        <td class="ez-mono">@(strength.HasValue ? Fmt(State.ActiveUnits.ToDisplay(strength.Value)) : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    break;
+
+                case WorkflowStepId.Sections:
+                    <div class="ez-panel-toolbar">
+                        <span class="ez-panel-hint">Cross-section properties in <strong>@State.ActiveUnits.AreaSymbol</strong> / <strong>@State.ActiveUnits.InertiaSymbol</strong>.</span>
+                        <div class="ez-panel-btn-row">
+                            <button type="button" class="ez-btn" @onclick="AddSampleRectSection">+ Sample 12×24 Rect</button>
+                        </div>
+                    </div>
+                    <div class="ez-table-wrap">
+                        <table class="ez-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Name</th>
+                                    <th>Shape</th>
+                                    <th>Area (@State.ActiveUnits.AreaSymbol)</th>
+                                    <th>Iy (@State.ActiveUnits.InertiaSymbol)</th>
+                                    <th>Iz (@State.ActiveUnits.InertiaSymbol)</th>
+                                    <th>J (@State.ActiveUnits.InertiaSymbol)</th>
+                                    <th>Sz (@State.ActiveUnits.SectionModulusSymbol)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (CrossSection sec in State.CurrentModel.CrossSections.Values.OrderBy(s => s.Id, StringComparer.Ordinal))
+                                {
+                                    <tr>
+                                        <td class="ez-mono">@sec.Id</td>
+                                        <td>@sec.Name</td>
+                                        <td>@sec.ShapeType</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(sec.Area))</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(sec.InertiaY))</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(sec.InertiaZ))</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(sec.TorsionalConstant))</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(sec.SectionModulusZ))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    break;
+
+                case WorkflowStepId.NodesAndGrids:
+                    <div class="ez-panel-toolbar">
+                        <span class="ez-panel-hint">Joint coordinates in <strong>@State.ActiveUnits.LengthSymbol</strong> (Y = vertical).</span>
+                        <div class="ez-panel-btn-row">
+                            <input class="ez-input ez-input-xs ez-mono" placeholder="ID" style="width:72px" @bind="_newNodeId" />
+                            <input type="number" step="0.5" class="ez-input ez-input-xs ez-mono" placeholder="X" style="width:78px" @bind="_newNodeX" />
+                            <input type="number" step="0.5" class="ez-input ez-input-xs ez-mono" placeholder="Y" style="width:78px" @bind="_newNodeY" />
+                            @if (State.Dimension == AnalysisDimension.Space3D)
+                            {
+                                <input type="number" step="0.5" class="ez-input ez-input-xs ez-mono" placeholder="Z" style="width:78px" @bind="_newNodeZ" />
+                            }
+                            <button type="button" class="ez-btn ez-btn-primary" @onclick="AddNodeQuick">+ Add Node</button>
+                        </div>
+                    </div>
+                    <div class="ez-table-wrap">
+                        <table class="ez-table">
+                            <thead>
+                                <tr>
+                                    <th>Node ID</th>
+                                    <th>X (@State.ActiveUnits.LengthSymbol)</th>
+                                    <th>Y (@State.ActiveUnits.LengthSymbol)</th>
+                                    <th>Z (@State.ActiveUnits.LengthSymbol)</th>
+                                    <th>Label</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (StructuralNode n in State.CurrentModel.Nodes.Values.OrderBy(x => x.Id, StringComparer.Ordinal))
+                                {
+                                    <tr class="@(State.SelectedNodeId == n.Id ? "selected" : "")"
+                                        @onclick="() => State.SelectNode(n.Id)">
+                                        <td class="ez-mono">@n.Id</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(n.X))</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(n.Y))</td>
+                                        <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(n.Z))</td>
+                                        <td>@(n.Label ?? "—")</td>
+                                        <td>
+                                            <button type="button" class="ez-btn ez-btn-ghost ez-btn-xs"
+                                                    title="Delete node @n.Id"
+                                                    @onclick:stopPropagation="true"
+                                                    @onclick="() => State.ExecuteCommand(ModelCommands.DeleteNode(n.Id))">
+                                                ✕
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    break;
+
+                case WorkflowStepId.Supports:
+                    <div class="ez-table-wrap">
+                        <table class="ez-table">
+                            <thead>
+                                <tr>
+                                    <th>Support ID</th>
+                                    <th>Node ID</th>
+                                    <th>Dx</th>
+                                    <th>Dy</th>
+                                    <th>Dz</th>
+                                    <th>Rx</th>
+                                    <th>Ry</th>
+                                    <th>Rz</th>
+                                    <th>Springs</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (NodalSupport sup in State.CurrentModel.Supports.Values.OrderBy(s => s.Id, StringComparer.Ordinal))
+                                {
+                                    <tr>
+                                        <td class="ez-mono">@sup.Id</td>
+                                        <td class="ez-mono">@sup.NodeId</td>
+                                        <td>@(sup.RestrainDx ? "●" : "○")</td>
+                                        <td>@(sup.RestrainDy ? "●" : "○")</td>
+                                        <td>@(sup.RestrainDz ? "●" : "○")</td>
+                                        <td>@(sup.RestrainRx ? "●" : "○")</td>
+                                        <td>@(sup.RestrainRy ? "●" : "○")</td>
+                                        <td>@(sup.RestrainRz ? "●" : "○")</td>
+                                        <td class="ez-mono">
+                                            @((sup.SpringKxNewtonsPerMeter + sup.SpringKyNewtonsPerMeter + sup.SpringKzNewtonsPerMeter) > 0 ? "Yes" : "—")
+                                        </td>
+                                        <td>
+                                            <button type="button" class="ez-btn ez-btn-ghost ez-btn-xs"
+                                                    title="Remove support @sup.Id"
+                                                    @onclick="() => State.ExecuteCommand(ModelCommands.DeleteSupport(sup.Id))">
+                                                ✕
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    break;
+
+                case WorkflowStepId.MembersAndPlates:
+                    <div class="ez-table-wrap">
+                        <table class="ez-table">
+                            <thead>
+                                <tr>
+                                    <th>Member ID</th>
+                                    <th>Type</th>
+                                    <th>I-Node</th>
+                                    <th>J-Node</th>
+                                    <th>Material</th>
+                                    <th>Section</th>
+                                    <th>Releases (I / J)</th>
+                                    <th>Shear Def.</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (FrameMember mem in State.CurrentModel.Members.Values.OrderBy(m => m.Id, StringComparer.Ordinal))
+                                {
+                                    <tr class="@(State.SelectedMemberId == mem.Id ? "selected" : "")"
+                                        @onclick="() => State.SelectMember(mem.Id)">
+                                        <td class="ez-mono">@mem.Id</td>
+                                        <td>@mem.MemberType</td>
+                                        <td class="ez-mono">@mem.StartNodeId</td>
+                                        <td class="ez-mono">@mem.EndNodeId</td>
+                                        <td class="ez-mono">@mem.MaterialId</td>
+                                        <td class="ez-mono">@mem.CrossSectionId</td>
+                                        <td>@(mem.StartReleases.HasAnyRelease ? "Rel" : "Fix") / @(mem.EndReleases.HasAnyRelease ? "Rel" : "Fix")</td>
+                                        <td>@(mem.ShearDeformationFlag ? "Timoshenko" : "Euler")</td>
+                                        <td>
+                                            <button type="button" class="ez-btn ez-btn-ghost ez-btn-xs"
+                                                    title="Delete member @mem.Id"
+                                                    @onclick:stopPropagation="true"
+                                                    @onclick="() => State.ExecuteCommand(ModelCommands.DeleteMember(mem.Id))">
+                                                ✕
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    break;
+
+                case WorkflowStepId.LoadsAndCombos:
+                    @if (_loadSubTab == LoadSubTab.Cases)
+                    {
+                        <div class="ez-table-wrap">
+                            <table class="ez-table">
+                                <thead>
+                                    <tr>
+                                        <th>Case ID</th>
+                                        <th>Name</th>
+                                        <th>ASCE 7 Category</th>
+                                        <th>Self-Weight Factor</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (LoadCase lc in State.CurrentModel.LoadCases.Values.OrderBy(c => c.Id, StringComparer.Ordinal))
+                                    {
+                                        <tr>
+                                            <td class="ez-mono">@lc.Id</td>
+                                            <td>@lc.Name</td>
+                                            <td>@lc.Category</td>
+                                            <td class="ez-mono">@lc.SelfWeightFactor.ToString("G3", CultureInfo.InvariantCulture)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else if (_loadSubTab == LoadSubTab.Nodal)
+                    {
+                        <div class="ez-table-wrap">
+                            <table class="ez-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Case</th>
+                                        <th>Node</th>
+                                        <th>Fx (@State.ActiveUnits.ForceSymbol)</th>
+                                        <th>Fy (@State.ActiveUnits.ForceSymbol)</th>
+                                        <th>Fz (@State.ActiveUnits.ForceSymbol)</th>
+                                        <th>Mz (@State.ActiveUnits.MomentSymbol)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (NodalLoad nl in State.CurrentModel.NodalLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal))
+                                    {
+                                        <tr>
+                                            <td class="ez-mono">@nl.Id</td>
+                                            <td class="ez-mono">@nl.LoadCaseId</td>
+                                            <td class="ez-mono">@nl.NodeId</td>
+                                            <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(nl.Fx))</td>
+                                            <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(nl.Fy))</td>
+                                            <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(nl.Fz))</td>
+                                            <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(nl.Mz))</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else if (_loadSubTab == LoadSubTab.MemberDist)
+                    {
+                        <div class="ez-table-wrap">
+                            <table class="ez-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Case</th>
+                                        <th>Member</th>
+                                        <th>Direction</th>
+                                        <th>w1 (@State.ActiveUnits.DistributedLoadSymbol)</th>
+                                        <th>w2 (@State.ActiveUnits.DistributedLoadSymbol)</th>
+                                        <th>Span Range</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (MemberDistributedLoad dl in State.CurrentModel.MemberDistributedLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal))
+                                    {
+                                        <tr>
+                                            <td class="ez-mono">@dl.Id</td>
+                                            <td class="ez-mono">@dl.LoadCaseId</td>
+                                            <td class="ez-mono">@dl.MemberId</td>
+                                            <td>@dl.Direction</td>
+                                            <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(dl.StartIntensity))</td>
+                                            <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(dl.EndIntensity))</td>
+                                            <td class="ez-mono">@dl.StartRelativePosition.ToString("P0") – @dl.EndRelativePosition.ToString("P0")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ez-panel-toolbar">
+                            <span class="ez-panel-hint">ASCE 7-22 LRFD &amp; ASD Linear Superposition Combinations.</span>
+                            <button type="button" class="ez-btn"
+                                    @onclick="() => State.ExecuteCommand(ModelCommands.GenerateAsce722Combinations())">
+                                ⚡ Generate ASCE 7-22 Combos
+                            </button>
+                        </div>
+                        <div class="ez-table-wrap">
+                            <table class="ez-table">
+                                <thead>
+                                    <tr>
+                                        <th>Combo ID</th>
+                                        <th>Name</th>
+                                        <th>Type</th>
+                                        <th>Factors</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (LoadCombination combo in State.CurrentModel.LoadCombinations.Values.OrderBy(c => c.Id, StringComparer.Ordinal))
+                                    {
+                                        <tr>
+                                            <td class="ez-mono">@combo.Id</td>
+                                            <td>@combo.Name</td>
+                                            <td><span class="ez-badge">@combo.CombinationType</span></td>
+                                            <td class="ez-mono">@string.Join(" + ", combo.Factors.Select(f => $"{f.Factor:G3}·{f.LoadCaseId}"))</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    break;
+
+                case WorkflowStepId.Analyze:
+                    <div class="ez-inspector-form">
+                        <div class="ez-panel-toolbar">
+                            <span class="ez-panel-hint">
+                                Model Validation:
+                                @if (State.ValidationResult.IsValid)
+                                {
+                                    <strong style="color: var(--ez-success);">Passed (0 errors, @State.ValidationResult.Warnings.Count warning(s))</strong>
+                                }
+                                else
+                                {
+                                    <strong style="color: var(--ez-danger);">@State.ValidationResult.Errors.Count error(s)</strong>
+                                }
+                            </span>
+                            <button type="button" class="ez-btn ez-btn-primary" @onclick="() => State.RunAnalysis()">
+                                ▶ Run CSR Linear Static Solver
+                            </button>
+                        </div>
+                        @if (State.ValidationResult.Issues.Count > 0)
+                        {
+                            <div class="ez-table-wrap">
+                                <table class="ez-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Severity</th>
+                                            <th>Code</th>
+                                            <th>Entity</th>
+                                            <th>Diagnostic Message</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (ModelValidationIssue issue in State.ValidationResult.Issues)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <span class="ez-badge @(issue.Severity == ValidationSeverity.Error ? "ez-badge-danger" : "ez-badge-warning")">
+                                                        @issue.Severity
+                                                    </span>
+                                                </td>
+                                                <td class="ez-mono">@issue.Code</td>
+                                                <td class="ez-mono">@(issue.EntityId ?? "—")</td>
+                                                <td>@issue.Message</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        else if (State.AnalysisResult is { IsSuccess: true } ar)
+                        {
+                            <div class="ez-unit-summary">
+                                <span>Solver Metrics:</span>
+                                <code>RCM Bandwidth: @ar.OriginalBandwidth → @ar.ReorderedBandwidth</code>
+                                <code>L Non-Zeros: @ar.FactorNonZeroCount</code>
+                                <code>Solved Cases: @ar.LoadCaseResults.Count</code>
+                                <code>Combinations: @ar.LoadCombinationResults.Count</code>
+                            </div>
+                        }
+                    </div>
+                    break;
+
+                case WorkflowStepId.Results:
+                    @if (State.AnalysisResult is null || !State.AnalysisResult.IsSuccess)
+                    {
+                        <div class="ez-empty-inline">
+                            <span>No solved results yet. Click <strong>▶ Run Analysis</strong> in the top toolbar to solve.</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ez-panel-toolbar">
+                            <div class="ez-panel-btn-row">
+                                <span class="ez-panel-hint">Active Case / Combo:</span>
+                                <select class="ez-select" value="@State.SelectedResultCaseId" @onchange="OnResultCaseChanged">
+                                    @foreach (string key in State.AnalysisResult.LoadCaseResults.Keys)
+                                    {
+                                        <option value="@key">[Case] @key</option>
+                                    }
+                                    @foreach (string key in State.AnalysisResult.LoadCombinationResults.Keys)
+                                    {
+                                        <option value="@key">[Combo] @key</option>
+                                    }
+                                </select>
+                            </div>
+                            @if (State.IsResultsStale)
+                            {
+                                <span class="ez-badge ez-badge-warning">Model edited since last solve — re-run recommended</span>
+                            }
+                        </div>
+
+                        LoadCaseResult? res = State.GetActiveResultCase();
+                        @if (res is not null)
+                        {
+                            @if (_resultSubTab == ResultSubTab.Displacements)
+                            {
+                                <div class="ez-table-wrap">
+                                    <table class="ez-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Node</th>
+                                                <th>Dx (@State.ActiveUnits.LengthSymbol)</th>
+                                                <th>Dy (@State.ActiveUnits.LengthSymbol)</th>
+                                                <th>Dz (@State.ActiveUnits.LengthSymbol)</th>
+                                                <th>Rx (@State.ActiveUnits.AngleSymbol)</th>
+                                                <th>Ry (@State.ActiveUnits.AngleSymbol)</th>
+                                                <th>Rz (@State.ActiveUnits.AngleSymbol)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (NodalDisplacement d in res.Displacements.Values.OrderBy(x => x.NodeId, StringComparer.Ordinal))
+                                            {
+                                                <tr class="@(State.SelectedNodeId == d.NodeId ? "selected" : "")"
+                                                    @onclick="() => State.SelectNode(d.NodeId)">
+                                                    <td class="ez-mono">@d.NodeId</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(d.Dx), 5)</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(d.Dy), 5)</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(d.Dz), 5)</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(d.Rx), 4)</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(d.Ry), 4)</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(d.Rz), 4)</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                            else if (_resultSubTab == ResultSubTab.Reactions)
+                            {
+                                <div class="ez-table-wrap">
+                                    <table class="ez-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Node</th>
+                                                <th>Fx (@State.ActiveUnits.ForceSymbol)</th>
+                                                <th>Fy (@State.ActiveUnits.ForceSymbol)</th>
+                                                <th>Fz (@State.ActiveUnits.ForceSymbol)</th>
+                                                <th>Mx (@State.ActiveUnits.MomentSymbol)</th>
+                                                <th>My (@State.ActiveUnits.MomentSymbol)</th>
+                                                <th>Mz (@State.ActiveUnits.MomentSymbol)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (SupportReaction r in res.Reactions.Values.OrderBy(x => x.NodeId, StringComparer.Ordinal))
+                                            {
+                                                <tr>
+                                                    <td class="ez-mono">@r.NodeId</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(r.Fx))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(r.Fy))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(r.Fz))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(r.Mx))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(r.My))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(r.Mz))</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="ez-table-wrap">
+                                    <table class="ez-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Member</th>
+                                                <th>Max N (@State.ActiveUnits.ForceSymbol)</th>
+                                                <th>Min N (@State.ActiveUnits.ForceSymbol)</th>
+                                                <th>Max |Vy| (@State.ActiveUnits.ForceSymbol)</th>
+                                                <th>Max |Mz| (@State.ActiveUnits.MomentSymbol)</th>
+                                                <th>Max |My| (@State.ActiveUnits.MomentSymbol)</th>
+                                                <th>Max |δy| (@State.ActiveUnits.LengthSymbol)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (MemberResult mr in res.MemberResults.Values.OrderBy(x => x.MemberId, StringComparer.Ordinal))
+                                            {
+                                                <tr class="@(State.SelectedMemberId == mr.MemberId ? "selected" : "")"
+                                                    @onclick="() => State.SelectMember(mr.MemberId)">
+                                                    <td class="ez-mono">@mr.MemberId</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(mr.MaxAxialForce))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(mr.MinAxialForce))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(mr.MaxAbsShearY))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(mr.MaxAbsMomentZ))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(mr.MaxAbsMomentY))</td>
+                                                    <td class="ez-mono">@Fmt(State.ActiveUnits.ToDisplay(mr.MaxAbsDeflectionY), 5)</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        }
+                    }
+                    break;
+
+                case WorkflowStepId.Design:
+                    <div class="ez-empty-inline">
+                        <span>
+                            <strong>Step 10 — Structural Code Design Checks (Phase 6):</strong>
+                            ANSI/AISC 360-22 (LRFD &amp; ASD), ACI 318-19, AWC NDS, and AISI S100 unity checks and printable calculation sheets will mount here.
+                        </span>
+                    </div>
+                    break;
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private enum LoadSubTab { Cases, Nodal, MemberDist, Combos }
+    private enum ResultSubTab { Displacements, Reactions, MemberForces }
+
+    private LoadSubTab _loadSubTab = LoadSubTab.Combos;
+    private ResultSubTab _resultSubTab = ResultSubTab.Displacements;
+
+    private string _newNodeId = "N10";
+    private double _newNodeX = 10.0;
+    private double _newNodeY;
+    private double _newNodeZ;
+
+    private WorkflowStepDefinition ActiveStepDef =>
+        WorkflowStepCatalog.All.First(s => s.Id == State.ActiveStep);
+
+    private string DockCssClass => State.DockMode switch
+    {
+        PanelDockMode.Bottom => "dock-bottom",
+        PanelDockMode.Right => "dock-right",
+        PanelDockMode.Maximized => "dock-maximized",
+        PanelDockMode.Collapsed => "dock-collapsed",
+        _ => "dock-bottom",
+    };
+
+    private void ToggleMaximize() =>
+        State.SetDockMode(State.DockMode == PanelDockMode.Maximized ? PanelDockMode.Bottom : PanelDockMode.Maximized);
+
+    private void ToggleCollapse() =>
+        State.SetDockMode(State.DockMode == PanelDockMode.Collapsed ? PanelDockMode.Bottom : PanelDockMode.Collapsed);
+
+    private void OnTitleChanged(ChangeEventArgs e)
+    {
+        string title = e.Value?.ToString()?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(title)) return;
+        State.ExecuteCommand(ModelCommands.UpdateMetadata(State.CurrentModel.Metadata with { Title = title }));
+    }
+
+    private void OnDescriptionChanged(ChangeEventArgs e)
+    {
+        string? desc = e.Value?.ToString();
+        State.ExecuteCommand(ModelCommands.UpdateMetadata(State.CurrentModel.Metadata with { Description = desc }));
+    }
+
+    private void OnGravityChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double g) &&
+            double.IsFinite(g) && g >= 0.0)
+        {
+            State.ExecuteCommand(ModelCommands.UpdateMetadata(
+                State.CurrentModel.Metadata with { GravityMetersPerSecondSquared = g }));
+        }
+    }
+
+    private void OnUnitChanged(ChangeEventArgs e)
+    {
+        if (e.Value is string raw && Enum.TryParse<UnitPreset>(raw, out UnitPreset preset))
+        {
+            State.SetUnitPreset(preset);
+        }
+    }
+
+    private void OnResultCaseChanged(ChangeEventArgs e) =>
+        State.SelectResultCase(e.Value?.ToString());
+
+    private void AddPresetMaterial(Material material) =>
+        State.ExecuteCommand(ModelCommands.UpsertMaterial(material));
+
+    private void AddSampleRectSection()
+    {
+        string id = $"SEC-R{State.CurrentModel.CrossSections.Count + 1}";
+        CrossSection sec = CrossSection.CreateRectangular(id, "Rect 12x24", Length.FromInches(12.0), Length.FromInches(24.0));
+        State.ExecuteCommand(ModelCommands.UpsertSection(sec));
+    }
+
+    private void AddNodeQuick()
+    {
+        if (string.IsNullOrWhiteSpace(_newNodeId)) return;
+        string id = _newNodeId.Trim();
+        var node = new StructuralNode(
+            id,
+            State.ActiveUnits.LengthFromDisplay(_newNodeX),
+            State.ActiveUnits.LengthFromDisplay(_newNodeY),
+            State.ActiveUnits.LengthFromDisplay(State.Dimension == AnalysisDimension.PlaneXY2D ? 0.0 : _newNodeZ));
+        State.ExecuteCommand(ModelCommands.UpsertNode(node));
+        _newNodeId = $"N{State.CurrentModel.Nodes.Count + 1}";
+    }
+
+    private static string Fmt(double value, int decimals = 3) =>
+        value.ToString($"F{decimals}", CultureInfo.InvariantCulture);
+}

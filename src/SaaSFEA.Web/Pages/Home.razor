@@ -1,7 +1,154 @@
 ﻿@page "/"
+@implements IAsyncDisposable
+@inject ModelStateService State
+@inject IJSRuntime JS
 
-<PageTitle>Home</PageTitle>
+<PageTitle>@State.CurrentModel.Metadata.Title — SaaSFEA</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="ez-shell">
+    <TopToolbar OnNewRequested="OpenNewWizard"
+                OnOpenRequested="TriggerOpenFile"
+                OnSaveRequested="SaveSfeaJsonAsync"
+                OnImportRequested="OpenImportModal"
+                OnExportRequested="OpenExportModal" />
 
-Welcome to your new app.
+    <div class="ez-shell-body">
+        <WorkflowRail OnOpenTemplatesRequested="OpenNewWizard" />
+
+        <main class="ez-workspace @(State.DockMode == PanelDockMode.Right ? "split-right" : "split-bottom")">
+            <ViewportHost OnQuickTemplate="OpenWizardWithTemplate" />
+            <SpreadsheetDockPanel />
+        </main>
+    </div>
+
+    <StatusBar />
+
+    <InputFile id="ez-toolbar-open-file"
+               accept=".sfea.json,.json"
+               OnChange="OnOpenFileSelected"
+               style="display:none" />
+
+    <TemplateWizardModal IsOpen="_wizardOpen"
+                         InitialTemplate="_wizardTemplate"
+                         OnClosed="() => _wizardOpen = false" />
+
+    <ImportExportModal IsOpen="_ioModalOpen"
+                       Mode="_ioModalMode"
+                       OnDownloadSfeaJson="SaveSfeaJsonAsync"
+                       OnClosed="() => _ioModalOpen = false" />
+</div>
+
+@code {
+    private IJSObjectReference? _shellModule;
+    private DotNetObjectReference<Home>? _dotNetRef;
+
+    private bool _wizardOpen;
+    private StructuralTemplateKind _wizardTemplate = StructuralTemplateKind.Beam2D;
+    private bool _ioModalOpen;
+    private ImportExportModal.IoModalMode _ioModalMode = ImportExportModal.IoModalMode.Import;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        State.StateChanged += OnStateChanged;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _shellModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/shellInterop.js");
+            _dotNetRef = DotNetObjectReference.Create(this);
+            await _shellModule.InvokeVoidAsync("registerKeyboardShortcuts", _dotNetRef);
+        }
+    }
+
+    /// <summary>Handles Ctrl+Z keyboard shortcut from JS interop.</summary>
+    [JSInvokable]
+    public void HandleShortcutUndo() => State.Undo();
+
+    /// <summary>Handles Ctrl+Y / Ctrl+Shift+Z keyboard shortcut from JS interop.</summary>
+    [JSInvokable]
+    public void HandleShortcutRedo() => State.Redo();
+
+    /// <summary>Handles Ctrl+S keyboard shortcut from JS interop.</summary>
+    [JSInvokable]
+    public Task HandleShortcutSave() => SaveSfeaJsonAsync();
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OpenNewWizard()
+    {
+        _wizardTemplate = State.Dimension == AnalysisDimension.Space3D
+            ? StructuralTemplateKind.SpaceFrame3D
+            : StructuralTemplateKind.Beam2D;
+        _wizardOpen = true;
+    }
+
+    private void OpenWizardWithTemplate(StructuralTemplateKind kind)
+    {
+        _wizardTemplate = kind;
+        _wizardOpen = true;
+    }
+
+    private void OpenImportModal()
+    {
+        _ioModalMode = ImportExportModal.IoModalMode.Import;
+        _ioModalOpen = true;
+    }
+
+    private void OpenExportModal()
+    {
+        _ioModalMode = ImportExportModal.IoModalMode.Export;
+        _ioModalOpen = true;
+    }
+
+    private async Task TriggerOpenFile()
+    {
+        if (_shellModule is not null)
+        {
+            await _shellModule.InvokeVoidAsync("triggerElementClick", "ez-toolbar-open-file");
+        }
+    }
+
+    private async Task OnOpenFileSelected(InputFileChangeEventArgs e)
+    {
+        IBrowserFile file = e.File;
+        using Stream stream = file.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024);
+        using var reader = new StreamReader(stream);
+        string json = await reader.ReadToEndAsync();
+        State.ImportSfeaJson(json, file.Name);
+    }
+
+    private async Task SaveSfeaJsonAsync()
+    {
+        string json = State.ExportSfeaJson();
+        string fileName = State.GetSuggestedFileName();
+        if (_shellModule is not null)
+        {
+            await _shellModule.InvokeVoidAsync("downloadTextFile", fileName, json, "application/json");
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        State.StateChanged -= OnStateChanged;
+
+        if (_shellModule is not null)
+        {
+            try
+            {
+                await _shellModule.InvokeVoidAsync("unregisterKeyboardShortcuts");
+                await _shellModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // Ignore during circuit/page teardown.
+            }
+        }
+
+        _dotNetRef?.Dispose();
+    }
+}

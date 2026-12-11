@@ -1,0 +1,488 @@
+using SaaSFEA.Core.Model;
+using SaaSFEA.Core.Solvers;
+using SaaSFEA.Core.Units;
+
+namespace SaaSFEA.Web.Services;
+
+/// <summary>
+/// Central reactive state store for the SaaSFEA Blazor WebAssembly application shell.
+/// Manages the canonical SI <see cref="StructuralModel"/>, undo/redo command stack,
+/// active unit system, 2D/3D mode, 10-step workflow navigation, viewport selection,
+/// dock panel layout, and linear static solver execution.
+/// </summary>
+public sealed class ModelStateService
+{
+    private const int MaxUndoHistory = 100;
+
+    private readonly List<IModelCommand> _undoStack = [];
+    private readonly List<IModelCommand> _redoStack = [];
+    private WorkspaceSnapshot _snapshot;
+
+    /// <summary>Occurs whenever any reactive model, selection, or UI shell property changes.</summary>
+    public event Action? StateChanged;
+
+    /// <summary>
+    /// Initializes a new <see cref="ModelStateService"/> with an empty 2D workspace in <c>kip-ft</c>.
+    /// </summary>
+    public ModelStateService()
+    {
+        _snapshot = StructuralTemplateFactory.CreateBlank(UnitPreset.KipFt, AnalysisDimension.PlaneXY2D);
+        ValidationResult = _snapshot.Model.Validate();
+    }
+
+    /// <summary>Gets the current immutable <see cref="StructuralModel"/> snapshot.</summary>
+    public StructuralModel CurrentModel => _snapshot.Model;
+
+    /// <summary>Gets the current <see cref="WorkspaceSnapshot"/>.</summary>
+    public WorkspaceSnapshot CurrentSnapshot => _snapshot;
+
+    /// <summary>Gets the active analysis dimension (2D XY Plane or 3D Space).</summary>
+    public AnalysisDimension Dimension => _snapshot.Dimension;
+
+    /// <summary>Gets the active display and input <see cref="UnitSystem"/>.</summary>
+    public UnitSystem ActiveUnits => UnitSystem.FromPreset(_snapshot.Model.Metadata.DisplayUnitPreset);
+
+    /// <summary>Gets the currently selected step in the 10-step left workflow rail.</summary>
+    public WorkflowStepId ActiveStep { get; private set; } = WorkflowStepId.ProjectAndUnits;
+
+    /// <summary>Gets the current dock mode of the bottom/split spreadsheet panel.</summary>
+    public PanelDockMode DockMode { get; private set; } = PanelDockMode.Bottom;
+
+    /// <summary>Gets whether the left 10-step workflow rail is collapsed.</summary>
+    public bool IsRailCollapsed { get; private set; }
+
+    /// <summary>Gets whether the deformed shape overlay is enabled in the viewport.</summary>
+    public bool ShowDeformedShape { get; private set; } = true;
+
+    /// <summary>Gets whether the coordinate snap grid is visible in the viewport.</summary>
+    public bool ShowGrid { get; private set; } = true;
+
+    /// <summary>Gets whether the model has unsaved modifications.</summary>
+    public bool IsDirty { get; private set; }
+
+    /// <summary>Gets whether a solver execution is currently in progress.</summary>
+    public bool IsSolving { get; private set; }
+
+    /// <summary>Gets the latest model validation result.</summary>
+    public ModelValidationResult ValidationResult { get; private set; }
+
+    /// <summary>Gets the latest linear static analysis result, or <c>null</c> if not yet run.</summary>
+    public LinearStaticAnalysisResult? AnalysisResult { get; private set; }
+
+    /// <summary>Gets whether <see cref="AnalysisResult"/> is stale due to subsequent model edits.</summary>
+    public bool IsResultsStale { get; private set; }
+
+    /// <summary>Gets the currently selected node ID in the viewport/spreadsheets.</summary>
+    public string? SelectedNodeId { get; private set; }
+
+    /// <summary>Gets the currently selected member ID in the viewport/spreadsheets.</summary>
+    public string? SelectedMemberId { get; private set; }
+
+    /// <summary>Gets the currently active load case or combination ID for load/result display.</summary>
+    public string? SelectedResultCaseId { get; private set; }
+
+    /// <summary>Gets the latest user-facing status bar message.</summary>
+    public string StatusMessage { get; private set; } = "Ready — Select a Quick Structural Template or start defining Units & Materials.";
+
+    /// <summary>Gets whether the status message represents an error condition.</summary>
+    public bool IsStatusError { get; private set; }
+
+    /// <summary>Gets whether an undo operation is available.</summary>
+    public bool CanUndo => _undoStack.Count > 0;
+
+    /// <summary>Gets whether a redo operation is available.</summary>
+    public bool CanRedo => _redoStack.Count > 0;
+
+    /// <summary>Gets the number of commands currently on the undo stack.</summary>
+    public int UndoCount => _undoStack.Count;
+
+    /// <summary>Gets the number of commands currently on the redo stack.</summary>
+    public int RedoCount => _redoStack.Count;
+
+    /// <summary>Gets the description of the next command to undo, if any.</summary>
+    public string? UndoDescription => _undoStack.Count > 0 ? _undoStack[^1].Description : null;
+
+    /// <summary>Gets the description of the next command to redo, if any.</summary>
+    public string? RedoDescription => _redoStack.Count > 0 ? _redoStack[^1].Description : null;
+
+    /// <summary>
+    /// Executes a reversible <see cref="IModelCommand"/>, pushes it onto the undo stack,
+    /// clears the redo stack, and notifies subscribers.
+    /// </summary>
+    public void ExecuteCommand(IModelCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        WorkspaceSnapshot next = command.Execute(_snapshot);
+        if (Equals(next, _snapshot))
+        {
+            return;
+        }
+
+        _snapshot = next;
+        _undoStack.Add(command);
+        if (_undoStack.Count > MaxUndoHistory)
+        {
+            _undoStack.RemoveAt(0);
+        }
+
+        _redoStack.Clear();
+        IsDirty = true;
+        RefreshValidationAndResultsStaleness();
+        SetStatus(command.Description, isError: false);
+        NotifyStateChanged();
+    }
+
+    /// <summary>Undoes the most recent model command.</summary>
+    public bool Undo()
+    {
+        if (!CanUndo)
+        {
+            return false;
+        }
+
+        IModelCommand cmd = _undoStack[^1];
+        _undoStack.RemoveAt(_undoStack.Count - 1);
+        _snapshot = cmd.Undo(_snapshot);
+        _redoStack.Add(cmd);
+
+        IsDirty = true;
+        RefreshValidationAndResultsStaleness();
+        SetStatus($"Undid: {cmd.Description}", isError: false);
+        NotifyStateChanged();
+        return true;
+    }
+
+    /// <summary>Redoes the most recently undone model command.</summary>
+    public bool Redo()
+    {
+        if (!CanRedo)
+        {
+            return false;
+        }
+
+        IModelCommand cmd = _redoStack[^1];
+        _redoStack.RemoveAt(_redoStack.Count - 1);
+        _snapshot = cmd.Execute(_snapshot);
+        _undoStack.Add(cmd);
+
+        IsDirty = true;
+        RefreshValidationAndResultsStaleness();
+        SetStatus($"Redid: {cmd.Description}", isError: false);
+        NotifyStateChanged();
+        return true;
+    }
+
+    /// <summary>Resets the workspace to a blank structural model and clears undo/redo history.</summary>
+    public void NewBlankModel(UnitPreset? unitPreset = null, AnalysisDimension? dimension = null)
+    {
+        UnitPreset preset = unitPreset ?? ActiveUnits.Preset;
+        AnalysisDimension dim = dimension ?? Dimension;
+        _snapshot = StructuralTemplateFactory.CreateBlank(preset, dim);
+        ResetTransientSessionState($"Created new blank {(dim == AnalysisDimension.PlaneXY2D ? "2D" : "3D")} model ({UnitSystem.FromPreset(preset).Name}).");
+        ActiveStep = WorkflowStepId.ProjectAndUnits;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Applies a Quick Structural Template wizard through the undoable command stack or fresh load.</summary>
+    public void ApplyTemplate(StructuralTemplateParameters parameters, bool clearHistory = false)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        WorkspaceSnapshot templateSnapshot = StructuralTemplateFactory.CreateFromTemplate(parameters);
+
+        if (clearHistory)
+        {
+            _snapshot = templateSnapshot;
+            ResetTransientSessionState($"Loaded template: {templateSnapshot.Model.Metadata.Title}");
+        }
+        else
+        {
+            ExecuteCommand(ModelCommands.ReplaceWorkspace(
+                $"Load template: {templateSnapshot.Model.Metadata.Title}",
+                templateSnapshot.Model,
+                templateSnapshot.Dimension));
+            AnalysisResult = null;
+            IsResultsStale = false;
+            SelectedNodeId = null;
+            SelectedMemberId = null;
+            SelectedResultCaseId = templateSnapshot.Model.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
+        }
+
+        ActiveStep = WorkflowStepId.LoadsAndCombos;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Switches the active unit preset via an undoable command.</summary>
+    public void SetUnitPreset(UnitPreset preset)
+    {
+        if (ActiveUnits.Preset == preset)
+        {
+            return;
+        }
+
+        ExecuteCommand(ModelCommands.SetUnitPreset(preset));
+    }
+
+    /// <summary>Switches the active 2D/3D analysis mode via an undoable command.</summary>
+    public void SetDimension(AnalysisDimension dimension)
+    {
+        if (Dimension == dimension)
+        {
+            return;
+        }
+
+        ExecuteCommand(ModelCommands.SetDimension(dimension));
+    }
+
+    /// <summary>Navigates to one of the 10 workflow steps in the left rail.</summary>
+    public void SetActiveStep(WorkflowStepId step)
+    {
+        if (ActiveStep == step)
+        {
+            return;
+        }
+
+        ActiveStep = step;
+        if (DockMode == PanelDockMode.Collapsed)
+        {
+            DockMode = PanelDockMode.Bottom;
+        }
+
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets the spreadsheet panel dock mode.</summary>
+    public void SetDockMode(PanelDockMode dockMode)
+    {
+        if (DockMode == dockMode)
+        {
+            return;
+        }
+
+        DockMode = dockMode;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Toggles collapse/expand state of the 10-step left workflow rail.</summary>
+    public void ToggleRailCollapsed()
+    {
+        IsRailCollapsed = !IsRailCollapsed;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Toggles deformed shape visualization in the viewport.</summary>
+    public void ToggleDeformedShape()
+    {
+        ShowDeformedShape = !ShowDeformedShape;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Toggles the viewport snap grid.</summary>
+    public void ToggleGrid()
+    {
+        ShowGrid = !ShowGrid;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Selects a node in the viewport and spreadsheet inspector.</summary>
+    public void SelectNode(string? nodeId)
+    {
+        SelectedNodeId = nodeId;
+        if (nodeId is not null)
+        {
+            SelectedMemberId = null;
+        }
+
+        NotifyStateChanged();
+    }
+
+    /// <summary>Selects a member in the viewport and spreadsheet inspector.</summary>
+    public void SelectMember(string? memberId)
+    {
+        SelectedMemberId = memberId;
+        if (memberId is not null)
+        {
+            SelectedNodeId = null;
+        }
+
+        NotifyStateChanged();
+    }
+
+    /// <summary>Selects the active load case or combination for result display.</summary>
+    public void SelectResultCase(string? caseOrComboId)
+    {
+        SelectedResultCaseId = caseOrComboId;
+        NotifyStateChanged();
+    }
+
+    /// <summary>
+    /// Validates and solves the current structural model using <see cref="LinearStaticSolver"/>.
+    /// </summary>
+    public LinearStaticAnalysisResult RunAnalysis()
+    {
+        IsSolving = true;
+        NotifyStateChanged();
+
+        try
+        {
+            LinearStaticAnalysisResult result = LinearStaticSolver.Solve(
+                CurrentModel,
+                new LinearStaticOptions
+                {
+                    Dimension = Dimension,
+                    MemberStations = 11,
+                });
+
+            AnalysisResult = result;
+            ValidationResult = result.ValidationResult;
+            IsResultsStale = false;
+
+            if (result.IsSuccess)
+            {
+                SelectedResultCaseId ??= result.LoadCombinationResults.Keys.FirstOrDefault()
+                    ?? result.LoadCaseResults.Keys.FirstOrDefault();
+                ActiveStep = WorkflowStepId.Results;
+                SetStatus(
+                    $"Analysis complete — {result.LoadCaseResults.Count} load case(s), {result.LoadCombinationResults.Count} combo(s), RCM BW {result.OriginalBandwidth}→{result.ReorderedBandwidth}.",
+                    isError: false);
+            }
+            else
+            {
+                ActiveStep = WorkflowStepId.Analyze;
+                string firstMsg = result.ValidationResult.Errors.FirstOrDefault()?.Message
+                    ?? result.FactorizationDiagnostics.FirstOrDefault()?.Message
+                    ?? "Analysis failed; inspect diagnostics.";
+                SetStatus($"Analysis failed: {firstMsg}", isError: true);
+            }
+
+            return result;
+        }
+        finally
+        {
+            IsSolving = false;
+            NotifyStateChanged();
+        }
+    }
+
+    /// <summary>Serializes the current workspace to <c>.sfea.json</c> and marks the model clean.</summary>
+    public string ExportSfeaJson()
+    {
+        string json = ModelSerializationService.Serialize(_snapshot);
+        IsDirty = false;
+        SetStatus($"Exported {GetSuggestedFileName()} ({CurrentModel.Nodes.Count} nodes, {CurrentModel.Members.Count} members).", isError: false);
+        NotifyStateChanged();
+        return json;
+    }
+
+    /// <summary>Imports a <c>.sfea.json</c> payload into the workspace and clears undo history.</summary>
+    public void ImportSfeaJson(string json, string? sourceFileName = null)
+    {
+        WorkspaceSnapshot imported = ModelSerializationService.Deserialize(json);
+        _snapshot = imported;
+        string label = string.IsNullOrWhiteSpace(sourceFileName) ? imported.Model.Metadata.Title : sourceFileName;
+        ResetTransientSessionState($"Opened '{label}' ({imported.Model.Nodes.Count} nodes, {imported.Model.Members.Count} members).");
+        ActiveStep = WorkflowStepId.NodesAndGrids;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Gets a sanitized <c>.sfea.json</c> download filename for the current project.</summary>
+    public string GetSuggestedFileName()
+    {
+        string raw = string.IsNullOrWhiteSpace(CurrentModel.Metadata.Title) ? "model" : CurrentModel.Metadata.Title;
+        char[] invalid = Path.GetInvalidFileNameChars();
+        string cleaned = new(raw.Select(ch => invalid.Contains(ch) || char.IsWhiteSpace(ch) ? '_' : ch).ToArray());
+        return $"{cleaned.Trim('_').ToLowerInvariant()}.sfea.json";
+    }
+
+    /// <summary>Computes the completion badge status and compact badge text for a given workflow step.</summary>
+    public (StepBadgeStatus Status, string BadgeText) GetStepBadge(WorkflowStepId step) => step switch
+    {
+        WorkflowStepId.ProjectAndUnits => (StepBadgeStatus.Complete, ActiveUnits.Name),
+        WorkflowStepId.Materials => CurrentModel.Materials.Count > 0
+            ? (StepBadgeStatus.Complete, CurrentModel.Materials.Count.ToString())
+            : (StepBadgeStatus.Pending, "0"),
+        WorkflowStepId.Sections => CurrentModel.CrossSections.Count > 0
+            ? (StepBadgeStatus.Complete, CurrentModel.CrossSections.Count.ToString())
+            : (StepBadgeStatus.Pending, "0"),
+        WorkflowStepId.NodesAndGrids => CurrentModel.Nodes.Count >= 2
+            ? (StepBadgeStatus.Complete, CurrentModel.Nodes.Count.ToString())
+            : (StepBadgeStatus.Pending, CurrentModel.Nodes.Count.ToString()),
+        WorkflowStepId.Supports => CurrentModel.Supports.Count > 0
+            ? (StepBadgeStatus.Complete, CurrentModel.Supports.Count.ToString())
+            : (CurrentModel.Members.Count > 0 ? StepBadgeStatus.Warning : StepBadgeStatus.Pending, "0"),
+        WorkflowStepId.MembersAndPlates => CurrentModel.Members.Count > 0
+            ? (StepBadgeStatus.Complete, CurrentModel.Members.Count.ToString())
+            : (StepBadgeStatus.Pending, "0"),
+        WorkflowStepId.LoadsAndCombos => CurrentModel.LoadCases.Count > 0
+            ? (StepBadgeStatus.Complete, $"{CurrentModel.LoadCases.Count}+{CurrentModel.LoadCombinations.Count}")
+            : (StepBadgeStatus.Pending, "0"),
+        WorkflowStepId.Analyze => !ValidationResult.IsValid
+            ? (StepBadgeStatus.Warning, $"{ValidationResult.Errors.Count}!")
+            : (AnalysisResult is { IsSuccess: true } && !IsResultsStale
+                ? (StepBadgeStatus.Complete, "OK")
+                : (StepBadgeStatus.Pending, "Run")),
+        WorkflowStepId.Results => AnalysisResult is { IsSuccess: true }
+            ? (IsResultsStale ? StepBadgeStatus.Warning : StepBadgeStatus.Complete,
+                IsResultsStale ? "Stale" : "Ready")
+            : (StepBadgeStatus.Pending, "—"),
+        WorkflowStepId.Design => (StepBadgeStatus.Upcoming, "P6"),
+        _ => (StepBadgeStatus.Pending, "—"),
+    };
+
+    /// <summary>Gets the active <see cref="LoadCaseResult"/> matching <see cref="SelectedResultCaseId"/> if available.</summary>
+    public LoadCaseResult? GetActiveResultCase()
+    {
+        if (AnalysisResult is not { IsSuccess: true })
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(SelectedResultCaseId))
+        {
+            if (AnalysisResult.LoadCombinationResults.TryGetValue(SelectedResultCaseId, out LoadCaseResult? combo))
+            {
+                return combo;
+            }
+
+            if (AnalysisResult.LoadCaseResults.TryGetValue(SelectedResultCaseId, out LoadCaseResult? lc))
+            {
+                return lc;
+            }
+        }
+
+        return AnalysisResult.LoadCombinationResults.Values.FirstOrDefault()
+            ?? AnalysisResult.LoadCaseResults.Values.FirstOrDefault();
+    }
+
+    private void RefreshValidationAndResultsStaleness()
+    {
+        ValidationResult = CurrentModel.Validate();
+        if (AnalysisResult is not null)
+        {
+            IsResultsStale = true;
+        }
+    }
+
+    private void ResetTransientSessionState(string message)
+    {
+        _undoStack.Clear();
+        _redoStack.Clear();
+        IsDirty = false;
+        AnalysisResult = null;
+        IsResultsStale = false;
+        SelectedNodeId = null;
+        SelectedMemberId = null;
+        SelectedResultCaseId = CurrentModel.LoadCombinations.Keys.FirstOrDefault()
+            ?? CurrentModel.LoadCases.Keys.FirstOrDefault();
+        ValidationResult = CurrentModel.Validate();
+        SetStatus(message, isError: false);
+    }
+
+    private void SetStatus(string message, bool isError)
+    {
+        StatusMessage = message;
+        IsStatusError = isError;
+    }
+
+    private void NotifyStateChanged() => StateChanged?.Invoke();
+}

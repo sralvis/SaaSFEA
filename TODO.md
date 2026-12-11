@@ -15,7 +15,7 @@
 - [x] Add automated xUnit benchmark suite verifying SAP2000 (Ex. 1, 7, 10), RISA-3D (Probs. 1, 2, 3, 4), and STAAD.Pro frame/truss problems within <= 0.1% tolerance.
 
 ## Priority 3: Intuitive Blazor WASM GUI, Spreadsheets & 2D/3D Viewport (Phase 3)
-- [ ] Build 10-step guided left-rail shell, top action toolbar (New/Open/Save/Import/Export/Undo/Redo/Units/2D-3D/Solve), and status bar using `theEngineeringZone` theme tokens.
+- [x] Build 10-step guided left-rail shell, top action toolbar (New/Open/Save/Import/Export/Undo/Redo/Units/2D-3D/Solve), and status bar using `theEngineeringZone` theme tokens.
 - [ ] Build reusable virtualized Spreadsheet Grid component for all data types (Nodes, Materials, Sections, Supports, Members, Releases, Loads, Combos, Results) with Excel clipboard copy/paste, keyboard navigation, inline validation, and tooltips.
 - [ ] Build Three.js ES-module JS interop viewport on main thread with minimal Blazor WASM marshaling overhead and typed-array transfers (per Q-003): orbit/pan/zoom, 2D orthographic lock, node/member picking & drawing, extruded section preview, deformed shape scaling, N/V/M/T force diagrams, and reaction arrows.
 - [ ] Implement client-side `.sfea.json` save/load and drag-and-drop file loading in Blazor WASM.

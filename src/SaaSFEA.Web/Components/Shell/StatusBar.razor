@@ -1,0 +1,19 @@
+@inject ModelStateService State
+
+<footer class="ez-statusbar" role="status" aria-live="polite">
+    <div class="ez-status-msg @(State.IsStatusError ? "is-error" : "")" title="@State.StatusMessage">
+        <span class="ez-status-dot"></span>
+        <span>@State.StatusMessage</span>
+    </div>
+
+    <div class="ez-status-metrics ez-mono">
+        <span title="Nodes in model">N: @State.CurrentModel.Nodes.Count</span>
+        <span title="Members in model">M: @State.CurrentModel.Members.Count</span>
+        <span title="Supports in model">S: @State.CurrentModel.Supports.Count</span>
+        <span title="Load Cases + Load Combinations">L: @State.CurrentModel.LoadCases.Count+@State.CurrentModel.LoadCombinations.Count</span>
+        <span title="Undo / Redo stack depth">Hist: @State.UndoCount/@State.RedoCount</span>
+        <span class="ez-status-units" title="Active Display Units (Canonical SI Internal)">
+            @State.ActiveUnits.Name [@State.ActiveUnits.LengthSymbol | @State.ActiveUnits.ForceSymbol | @State.ActiveUnits.StressSymbol]
+        </span>
+    </div>
+</footer>

@@ -1,0 +1,58 @@
+.ez-statusbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: 26px;
+    padding: 0 12px;
+    background-color: var(--ez-bg-primary);
+    border-top: 1px solid var(--ez-border);
+    font-size: 11.5px;
+    color: var(--ez-text-secondary);
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.ez-status-msg {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ez-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: var(--ez-success);
+    flex-shrink: 0;
+}
+
+.ez-status-msg.is-error {
+    color: var(--ez-danger);
+}
+
+.ez-status-msg.is-error .ez-status-dot {
+    background-color: var(--ez-danger);
+}
+
+.ez-status-metrics {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+}
+
+.ez-status-units {
+    color: var(--ez-accent);
+    font-weight: 600;
+}
+
+@media (max-width: 820px) {
+    .ez-status-metrics > span:not(.ez-status-units) {
+        display: none;
+    }
+}

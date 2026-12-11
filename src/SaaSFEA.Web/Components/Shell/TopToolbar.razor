@@ -1,0 +1,182 @@
+@inject ModelStateService State
+
+<header class="ez-toolbar" role="toolbar" aria-label="SaaSFEA main action toolbar">
+    <div class="ez-toolbar-group ez-brand-group">
+        <div class="ez-brand" title="SaaSFEA — Client-Side Structural FEA by The Engineering Zone">
+            <span class="ez-brand-mark">FEA</span>
+            <span class="ez-brand-name">SaaSFEA</span>
+        </div>
+        <span class="ez-project-title" title="@State.CurrentModel.Metadata.Title">
+            @State.CurrentModel.Metadata.Title
+            @if (State.IsDirty)
+            {
+                <span class="ez-dirty-dot" title="Unsaved changes">*</span>
+            }
+        </span>
+    </div>
+
+    <div class="ez-toolbar-divider" aria-hidden="true"></div>
+
+    <div class="ez-toolbar-group" aria-label="File operations">
+        <button type="button"
+                class="ez-btn"
+                title="Create a new blank model or launch Quick Structural Template Wizard"
+                @onclick="OnNewClicked">
+            <span>New</span>
+        </button>
+
+        <button type="button"
+                class="ez-btn"
+                title="Open an existing .sfea.json structural model file"
+                @onclick="OnOpenClicked">
+            <span>Open</span>
+        </button>
+
+        <button type="button"
+                class="ez-btn"
+                title="Save current structural model as .sfea.json (Ctrl+S)"
+                @onclick="OnSaveClicked">
+            <span>Save .sfea.json</span>
+        </button>
+
+        <button type="button"
+                class="ez-btn"
+                title="Import structural models (.sfea.json, SAP2000 .s2k, RISA .r3d/.r2d, STAAD .std)"
+                @onclick="OnImportClicked">
+            <span>Import</span>
+        </button>
+
+        <button type="button"
+                class="ez-btn"
+                title="Export structural model (.sfea.json or native text formats)"
+                @onclick="OnExportClicked">
+            <span>Export</span>
+        </button>
+    </div>
+
+    <div class="ez-toolbar-divider" aria-hidden="true"></div>
+
+    <div class="ez-toolbar-group" aria-label="Undo and Redo history">
+        <button type="button"
+                class="ez-btn ez-btn-icon"
+                disabled="@(!State.CanUndo)"
+                title="@UndoTooltip"
+                @onclick="HandleUndo">
+            <span>↶ Undo</span>
+        </button>
+
+        <button type="button"
+                class="ez-btn ez-btn-icon"
+                disabled="@(!State.CanRedo)"
+                title="@RedoTooltip"
+                @onclick="HandleRedo">
+            <span>↷ Redo</span>
+        </button>
+    </div>
+
+    <div class="ez-toolbar-divider" aria-hidden="true"></div>
+
+    <div class="ez-toolbar-group" aria-label="Units and Dimensional Mode">
+        <label class="ez-toolbar-label" for="ez-unit-select" title="Active display and input unit system (canonical SI stored internally)">
+            Units
+        </label>
+        <select id="ez-unit-select"
+                class="ez-select"
+                value="@State.ActiveUnits.Preset"
+                title="Switch active display and input unit system without altering SI model accuracy"
+                @onchange="OnUnitChanged">
+            @foreach (UnitSystem preset in UnitSystem.AllPresets)
+            {
+                <option value="@preset.Preset">@preset.Name (@preset.LengthSymbol, @preset.ForceSymbol)</option>
+            }
+        </select>
+
+        <div class="ez-segmented" role="group" aria-label="2D or 3D analysis mode toggle">
+            <button type="button"
+                    class="ez-segmented-btn @(State.Dimension == AnalysisDimension.PlaneXY2D ? "active" : "")"
+                    title="Lock model and solver to 2D X-Y Plane (Dx, Dy, Rz)"
+                    @onclick="() => State.SetDimension(AnalysisDimension.PlaneXY2D)">
+                2D
+            </button>
+            <button type="button"
+                    class="ez-segmented-btn @(State.Dimension == AnalysisDimension.Space3D ? "active" : "")"
+                    title="Enable full 3D Space Frame/Truss DOFs (Dx, Dy, Dz, Rx, Ry, Rz)"
+                    @onclick="() => State.SetDimension(AnalysisDimension.Space3D)">
+                3D
+            </button>
+        </div>
+    </div>
+
+    <div class="ez-toolbar-spacer"></div>
+
+    <div class="ez-toolbar-group">
+        @if (!State.ValidationResult.IsValid)
+        {
+            <button type="button"
+                    class="ez-badge ez-badge-danger ez-clickable-badge"
+                    title="Model has validation errors — click to inspect Step 8 diagnostics"
+                    @onclick="() => State.SetActiveStep(WorkflowStepId.Analyze)">
+                @State.ValidationResult.Errors.Count error(s)
+            </button>
+        }
+
+        <button type="button"
+                class="ez-btn ez-btn-primary ez-run-btn"
+                disabled="@State.IsSolving"
+                title="Validate model and execute pure-C# CSR sparse linear static solver"
+                @onclick="HandleRunAnalysis">
+            @if (State.IsSolving)
+            {
+                <span>Solving…</span>
+            }
+            else
+            {
+                <span>▶ Run Analysis</span>
+            }
+        </button>
+    </div>
+</header>
+
+@code {
+    /// <summary>Invoked when the user clicks New (opens template/new modal).</summary>
+    [Parameter] public EventCallback OnNewRequested { get; set; }
+
+    /// <summary>Invoked when the user clicks Open (.sfea.json file picker).</summary>
+    [Parameter] public EventCallback OnOpenRequested { get; set; }
+
+    /// <summary>Invoked when the user clicks Save .sfea.json.</summary>
+    [Parameter] public EventCallback OnSaveRequested { get; set; }
+
+    /// <summary>Invoked when the user clicks Import.</summary>
+    [Parameter] public EventCallback OnImportRequested { get; set; }
+
+    /// <summary>Invoked when the user clicks Export.</summary>
+    [Parameter] public EventCallback OnExportRequested { get; set; }
+
+    private string UndoTooltip => State.CanUndo
+        ? $"Undo: {State.UndoDescription} (Ctrl+Z)"
+        : "Nothing to undo (Ctrl+Z)";
+
+    private string RedoTooltip => State.CanRedo
+        ? $"Redo: {State.RedoDescription} (Ctrl+Y)"
+        : "Nothing to redo (Ctrl+Y)";
+
+    private Task OnNewClicked() => OnNewRequested.InvokeAsync();
+    private Task OnOpenClicked() => OnOpenRequested.InvokeAsync();
+    private Task OnSaveClicked() => OnSaveRequested.InvokeAsync();
+    private Task OnImportClicked() => OnImportRequested.InvokeAsync();
+    private Task OnExportClicked() => OnExportRequested.InvokeAsync();
+
+    private void HandleUndo() => State.Undo();
+    private void HandleRedo() => State.Redo();
+
+    private void OnUnitChanged(ChangeEventArgs e)
+    {
+        if (e.Value is string raw && Enum.TryParse<UnitPreset>(raw, out UnitPreset preset))
+        {
+            State.SetUnitPreset(preset);
+        }
+    }
+
+    private void HandleRunAnalysis() => State.RunAnalysis();
+}

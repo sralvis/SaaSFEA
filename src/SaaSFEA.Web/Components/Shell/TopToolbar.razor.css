@@ -1,0 +1,89 @@
+.ez-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 12px;
+    background-color: var(--ez-bg-secondary);
+    border-bottom: 1px solid var(--ez-border);
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-shrink: 0;
+}
+
+.ez-toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.ez-brand-group {
+    gap: 10px;
+}
+
+.ez-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.ez-brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background-color: var(--ez-accent);
+    color: var(--ez-bg-primary);
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.ez-brand-name {
+    font-size: 14px;
+    color: var(--ez-text-primary);
+}
+
+.ez-project-title {
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ez-text-secondary);
+    font-size: 12px;
+}
+
+.ez-dirty-dot {
+    color: var(--ez-warning);
+    font-weight: 700;
+    margin-left: 2px;
+}
+
+.ez-toolbar-divider {
+    width: 1px;
+    height: 22px;
+    background-color: var(--ez-border);
+    flex-shrink: 0;
+}
+
+.ez-toolbar-label {
+    color: var(--ez-text-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+.ez-toolbar-spacer {
+    flex: 1 1 auto;
+    min-width: 8px;
+}
+
+.ez-clickable-badge {
+    cursor: pointer;
+}
+
+.ez-run-btn {
+    padding: 0 13px;
+}

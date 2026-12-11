@@ -1,0 +1,206 @@
+@inject ModelStateService State
+
+@if (IsOpen)
+{
+    <div class="ez-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ez-wizard-title">
+        <div class="ez-modal">
+            <div class="ez-modal-header">
+                <span id="ez-wizard-title" class="ez-modal-title">New Model &amp; Quick Structural Template Wizard</span>
+                <button type="button" class="ez-btn ez-btn-ghost ez-btn-icon" title="Close dialog" @onclick="Close">✕</button>
+            </div>
+
+            <div class="ez-modal-body">
+                <div class="ez-wizard-types" role="radiogroup" aria-label="Select structural template">
+                    @foreach ((StructuralTemplateKind kind, string label, string dimTag) in TemplateChoices)
+                    {
+                        <button type="button"
+                                class="ez-wizard-type-btn @(_selectedKind == kind ? "active" : "")"
+                                @onclick="() => SelectTemplate(kind)">
+                            <span class="ez-badge ez-badge-accent">@dimTag</span>
+                            <span>@label</span>
+                        </button>
+                    }
+                </div>
+
+                <div class="ez-wizard-grid">
+                    <label class="ez-field">
+                        <span>@(_selectedKind == StructuralTemplateKind.Truss2D ? "Total Span" : "Bay / Span Length") (@State.ActiveUnits.LengthSymbol)</span>
+                        <input type="number" step="0.5" min="0.1" class="ez-input ez-mono" @bind="_spanLength" />
+                    </label>
+
+                    @if (_selectedKind != StructuralTemplateKind.Beam2D)
+                    {
+                        <label class="ez-field">
+                            <span>@(_selectedKind == StructuralTemplateKind.Truss2D ? "Truss Depth" : "Story Height") (@State.ActiveUnits.LengthSymbol)</span>
+                            <input type="number" step="0.5" min="0.1" class="ez-input ez-mono" @bind="_height" />
+                        </label>
+                    }
+
+                    <label class="ez-field">
+                        <span>@(_selectedKind == StructuralTemplateKind.Truss2D ? "Panels (even)" : "Spans / Bays along X")</span>
+                        <input type="number" min="1" max="12" class="ez-input ez-mono" @bind="_baysX" />
+                    </label>
+
+                    @if (_selectedKind == StructuralTemplateKind.PortalFrame2D || _selectedKind == StructuralTemplateKind.SpaceFrame3D)
+                    {
+                        <label class="ez-field">
+                            <span>Stories (along Y)</span>
+                            <input type="number" min="1" max="8" class="ez-input ez-mono" @bind="_storiesY" />
+                        </label>
+                    }
+
+                    @if (_selectedKind == StructuralTemplateKind.SpaceFrame3D)
+                    {
+                        <label class="ez-field">
+                            <span>Bays along Z</span>
+                            <input type="number" min="1" max="6" class="ez-input ez-mono" @bind="_baysZ" />
+                        </label>
+                        <label class="ez-field">
+                            <span>Bay Width Z (@State.ActiveUnits.LengthSymbol)</span>
+                            <input type="number" step="0.5" min="0.1" class="ez-input ez-mono" @bind="_bayWidthZ" />
+                        </label>
+                    }
+
+                    @if (_selectedKind == StructuralTemplateKind.Truss2D)
+                    {
+                        <label class="ez-field">
+                            <span>Top Chord Point Load (@State.ActiveUnits.ForceSymbol)</span>
+                            <input type="number" step="0.5" min="0" class="ez-input ez-mono" @bind="_trussNodalLoad" />
+                        </label>
+                    }
+                    else
+                    {
+                        <label class="ez-field">
+                            <span>Dead UDL (@State.ActiveUnits.DistributedLoadSymbol)</span>
+                            <input type="number" step="0.1" min="0" class="ez-input ez-mono" @bind="_deadUdl" />
+                        </label>
+                        <label class="ez-field">
+                            <span>Live UDL (@State.ActiveUnits.DistributedLoadSymbol)</span>
+                            <input type="number" step="0.1" min="0" class="ez-input ez-mono" @bind="_liveUdl" />
+                        </label>
+                    }
+
+                    @if (_selectedKind == StructuralTemplateKind.PortalFrame2D || _selectedKind == StructuralTemplateKind.SpaceFrame3D)
+                    {
+                        <label class="ez-field">
+                            <span>Lateral Wind Load (@State.ActiveUnits.ForceSymbol)</span>
+                            <input type="number" step="0.5" min="0" class="ez-input ez-mono" @bind="_windForce" />
+                        </label>
+                        <label class="ez-field">
+                            <span>Base Support Fixity</span>
+                            <select class="ez-select" @bind="_fixedBaseStr">
+                                <option value="true">Fixed (Dx, Dy, Dz, Rx, Ry, Rz)</option>
+                                <option value="false">Pinned (Dx, Dy, Dz)</option>
+                            </select>
+                        </label>
+                    }
+                </div>
+            </div>
+
+            <div class="ez-modal-footer">
+                <button type="button"
+                        class="ez-btn"
+                        title="Reset workspace to an empty structural model"
+                        @onclick="CreateBlank">
+                    Blank Model
+                </button>
+                <div style="flex:1"></div>
+                <button type="button" class="ez-btn" @onclick="Close">Cancel</button>
+                <button type="button" class="ez-btn ez-btn-primary" @onclick="GenerateTemplate">
+                    ⚡ Generate Model
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly (StructuralTemplateKind Kind, string Label, string DimTag)[] TemplateChoices =
+    [
+        (StructuralTemplateKind.Beam2D, "2D Beam", "2D XY"),
+        (StructuralTemplateKind.Truss2D, "2D Truss", "2D XY"),
+        (StructuralTemplateKind.PortalFrame2D, "2D Portal Frame", "2D XY"),
+        (StructuralTemplateKind.SpaceFrame3D, "3D Space Frame", "3D"),
+    ];
+
+    private StructuralTemplateKind _selectedKind = StructuralTemplateKind.Beam2D;
+    private double _spanLength = 24.0;
+    private double _bayWidthZ = 20.0;
+    private double _height = 14.0;
+    private int _baysX = 2;
+    private int _baysZ = 1;
+    private int _storiesY = 1;
+    private double _deadUdl = 1.2;
+    private double _liveUdl = 1.8;
+    private double _windForce = 8.0;
+    private double _trussNodalLoad = 12.0;
+    private string _fixedBaseStr = "true";
+
+    /// <summary>Gets or sets whether the modal is open.</summary>
+    [Parameter] public bool IsOpen { get; set; }
+
+    /// <summary>Gets or sets the initial template kind preselected when opened.</summary>
+    [Parameter] public StructuralTemplateKind InitialTemplate { get; set; } = StructuralTemplateKind.Beam2D;
+
+    /// <summary>Invoked when the modal closes.</summary>
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (IsOpen)
+        {
+            SelectTemplate(InitialTemplate);
+        }
+    }
+
+    private void SelectTemplate(StructuralTemplateKind kind)
+    {
+        _selectedKind = kind;
+        UnitSystem u = State.ActiveUnits;
+
+        // Convert sensible engineering defaults into the active display unit system
+        _spanLength = Math.Round(u.ToDisplay(Length.FromFeet(kind == StructuralTemplateKind.Truss2D ? 48.0 : 24.0)), 2);
+        _bayWidthZ = Math.Round(u.ToDisplay(Length.FromFeet(20.0)), 2);
+        _height = Math.Round(u.ToDisplay(Length.FromFeet(kind == StructuralTemplateKind.Truss2D ? 8.0 : 14.0)), 2);
+        _baysX = kind == StructuralTemplateKind.Truss2D ? 4 : (kind == StructuralTemplateKind.PortalFrame2D ? 1 : 2);
+        _baysZ = 1;
+        _storiesY = 1;
+        _deadUdl = Math.Round(u.ToDisplay(DistributedLoad.FromKipsPerFoot(1.2)), 2);
+        _liveUdl = Math.Round(u.ToDisplay(DistributedLoad.FromKipsPerFoot(1.8)), 2);
+        _windForce = Math.Round(u.ToDisplay(Force.FromKips(8.0)), 2);
+        _trussNodalLoad = Math.Round(u.ToDisplay(Force.FromKips(12.0)), 2);
+    }
+
+    private void GenerateTemplate()
+    {
+        UnitSystem u = State.ActiveUnits;
+        var parameters = new StructuralTemplateParameters
+        {
+            Kind = _selectedKind,
+            BaysX = Math.Clamp(_baysX, 1, 12),
+            BaysZ = Math.Clamp(_baysZ, 1, 8),
+            StoriesY = Math.Clamp(_storiesY, 1, 10),
+            SpanLength = u.LengthFromDisplay(Math.Max(0.1, _spanLength)),
+            BayWidthZ = u.LengthFromDisplay(Math.Max(0.1, _bayWidthZ)),
+            Height = u.LengthFromDisplay(Math.Max(0.1, _height)),
+            DeadUniformLoad = u.DistributedLoadFromDisplay(Math.Max(0.0, _deadUdl)),
+            LiveUniformLoad = u.DistributedLoadFromDisplay(Math.Max(0.0, _liveUdl)),
+            LateralWindForce = u.ForceFromDisplay(Math.Max(0.0, _windForce)),
+            TrussNodalLoad = u.ForceFromDisplay(Math.Max(0.0, _trussNodalLoad)),
+            FixedBase = string.Equals(_fixedBaseStr, "true", StringComparison.OrdinalIgnoreCase),
+            UnitPreset = u.Preset,
+        };
+
+        State.ApplyTemplate(parameters);
+        _ = Close();
+    }
+
+    private void CreateBlank()
+    {
+        State.NewBlankModel();
+        _ = Close();
+    }
+
+    private Task Close() => OnClosed.InvokeAsync();
+}
