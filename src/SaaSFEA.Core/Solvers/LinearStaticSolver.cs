@@ -1,4 +1,5 @@
 using SaaSFEA.Core.Elements;
+using SaaSFEA.Core.Elements.Shells;
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Numerics;
 using SaaSFEA.Core.Units;
@@ -25,6 +26,17 @@ public static class LinearStaticSolver
         public required StaticCondensationResult Condensation { get; init; }
         public required double[] KLocalNode12x12 { get; init; }
         public required double[] KGlobal12x12 { get; init; }
+        public required int[] GlobalFreeDofIndices { get; init; }
+    }
+
+    private sealed class PreparedShell
+    {
+        public required ShellElement Shell { get; init; }
+        public required StructuralNode[] Nodes { get; init; }
+        public required Material Material { get; init; }
+        public required ShellLocalFrame Frame { get; init; }
+        public required ShellConstitutiveMatrix Constitutive { get; init; }
+        public required double[] KGlobal { get; init; }
         public required int[] GlobalFreeDofIndices { get; init; }
     }
 
@@ -67,7 +79,7 @@ public static class LinearStaticSolver
         // 1. Aggregate supports per node (multiple support records on the same node combine restraints and sum springs).
         Dictionary<string, AggregatedSupport> supportByNode = AggregateSupports(model);
 
-        // 2. Determine which nodes participate in frame bending/torsion vs truss-only.
+        // 2. Determine which nodes participate in rotational DOFs (frame members or shell elements).
         var frameNodes = new HashSet<string>(StringComparer.Ordinal);
         foreach (FrameMember member in model.Members.Values)
         {
@@ -75,6 +87,14 @@ public static class LinearStaticSolver
             {
                 frameNodes.Add(member.StartNodeId);
                 frameNodes.Add(member.EndNodeId);
+            }
+        }
+
+        foreach (ShellElement shell in model.Shells.Values)
+        {
+            for (int i = 0; i < shell.NodeIds.Count; i++)
+            {
+                frameNodes.Add(shell.NodeIds[i]);
             }
         }
 
@@ -134,8 +154,10 @@ public static class LinearStaticSolver
 
         // 4. Prepare elements (transformations, local stiffness, condensation, rigid offsets, global stiffness)
         //    and assemble global free-DOF stiffness matrix K_ff.
-        var coo = new CooMatrixBuilder(freeDofCount, freeDofCount, Math.Max(model.Members.Count * 144, 64));
+        int initialTriplets = Math.Max((model.Members.Count * 144) + (model.Shells.Count * 576), 64);
+        var coo = new CooMatrixBuilder(freeDofCount, freeDofCount, initialTriplets);
         var preparedElements = new List<PreparedElement>(model.Members.Count);
+        var preparedShells = new List<PreparedShell>(model.Shells.Count);
 
         Span<double> kClear = stackalloc double[144];
         Span<double> emptyF0 = [];
@@ -226,6 +248,63 @@ public static class LinearStaticSolver
             });
         }
 
+        // Prepare and assemble 3-node DKT and 4-node Mindlin/DKQ flat shell elements.
+        Span<double> kShellLocal24 = stackalloc double[576];
+        foreach (ShellElement shell in model.Shells.Values.OrderBy(s => s.Id, StringComparer.Ordinal))
+        {
+            int nNodes = shell.NodeIds.Count;
+            int nDofs = nNodes * 6;
+            var nodes = new StructuralNode[nNodes];
+            for (int i = 0; i < nNodes; i++)
+            {
+                nodes[i] = model.Nodes[shell.NodeIds[i]];
+            }
+
+            Material material = model.Materials[shell.MaterialId];
+            ShellLocalFrame frame = ShellLocalFrame.Create(nodes, shell.MaterialAngle);
+            ShellConstitutiveMatrix constitutive = ShellConstitutiveMatrix.Create(
+                material, shell.Thickness.Meters, shell.ShearCorrectionFactor);
+
+            Span<double> kLocalSlice = kShellLocal24[..(nDofs * nDofs)];
+            if (shell.ElementType == ShellElementType.DktTriangle3)
+            {
+                DktTriangleShellElement.BuildLocalStiffness(
+                    frame, constitutive, shell.Behavior, shell.DrillingStiffnessFactor, kLocalSlice);
+            }
+            else
+            {
+                Quad4ShellElement.BuildLocalStiffness(
+                    frame, constitutive, shell.ElementType, shell.Behavior, shell.DrillingStiffnessFactor, kLocalSlice);
+            }
+
+            var kGlobal = new double[nDofs * nDofs];
+            frame.TransformStiffnessToGlobal(kLocalSlice, kGlobal);
+
+            var elemDofs = new int[nDofs];
+            for (int i = 0; i < nNodes; i++)
+            {
+                string nid = shell.NodeIds[i];
+                for (int d = 0; d < 6; d++)
+                {
+                    var dof = (StructuralDof)d;
+                    elemDofs[(i * 6) + d] = dofToFreeIndex.TryGetValue((nid, dof), out int idx) ? idx : -1;
+                }
+            }
+
+            coo.AddElementMatrix(elemDofs, kGlobal);
+
+            preparedShells.Add(new PreparedShell
+            {
+                Shell = shell,
+                Nodes = nodes,
+                Material = material,
+                Frame = frame,
+                Constitutive = constitutive,
+                KGlobal = kGlobal,
+                GlobalFreeDofIndices = elemDofs,
+            });
+        }
+
         // Add elastic support spring stiffnesses to global diagonal of free DOFs.
         foreach ((string nodeId, AggregatedSupport sup) in supportByNode)
         {
@@ -274,6 +353,10 @@ public static class LinearStaticSolver
             .GroupBy(l => (l.LoadCaseId, l.MemberId))
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        Dictionary<(string, string), List<AreaPressureLoad>> areaLoadsByCaseShell = model.AreaPressureLoads.Values
+            .GroupBy(l => (l.LoadCaseId, l.ShellId))
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         // 6. Solve each primary load case.
         var loadCaseResults = new Dictionary<string, LoadCaseResult>(model.LoadCases.Count, StringComparer.Ordinal);
         bool allSucceeded = true;
@@ -296,6 +379,8 @@ public static class LinearStaticSolver
         Span<double> fEndNodeLocal = stackalloc double[12];
         Span<double> fEndGlobal = stackalloc double[12];
         Span<double> rVec = stackalloc double[6];
+        Span<double> dShellGlobal24 = stackalloc double[24];
+        Span<double> dShellLocal24 = stackalloc double[24];
 
         foreach (LoadCase loadCase in model.LoadCases.Values.OrderBy(c => c.Id, StringComparer.Ordinal))
         {
@@ -392,6 +477,39 @@ public static class LinearStaticSolver
                     if (freeIdx >= 0)
                     {
                         rhs[freeIdx] -= f0Global[k];
+                    }
+                }
+            }
+
+            // 6b-shells. Compute shell consistent equivalent nodal loads (area pressures + self-weight) and assemble into RHS.
+            var fEqGlobalByShell = new double[preparedShells.Count][];
+            for (int si = 0; si < preparedShells.Count; si++)
+            {
+                PreparedShell ps = preparedShells[si];
+                int nDofs = ps.Nodes.Length * 6;
+                var fEqGlobal = new double[nDofs];
+
+                var key = (loadCase.Id, ps.Shell.Id);
+                IEnumerable<AreaPressureLoad> aLoads = areaLoadsByCaseShell.TryGetValue(key, out var al) ? al : [];
+
+                ShellLoadVectors.ComputeEquivalentNodalLoadsGlobal(
+                    ps.Shell,
+                    ps.Nodes,
+                    ps.Frame,
+                    ps.Material,
+                    loadCase,
+                    model.Metadata.GravityMetersPerSecondSquared,
+                    aLoads,
+                    fEqGlobal);
+
+                fEqGlobalByShell[si] = fEqGlobal;
+
+                for (int k = 0; k < nDofs; k++)
+                {
+                    int freeIdx = ps.GlobalFreeDofIndices[k];
+                    if (freeIdx >= 0)
+                    {
+                        rhs[freeIdx] += fEqGlobal[k];
                     }
                 }
             }
@@ -510,6 +628,47 @@ public static class LinearStaticSolver
                     options.MemberStations);
             }
 
+            // 6e-shells. Shell stress/moment recovery and accumulation of global internal forces for support reactions.
+            var shellResults = new Dictionary<string, ShellElementResult>(preparedShells.Count, StringComparer.Ordinal);
+
+            for (int si = 0; si < preparedShells.Count; si++)
+            {
+                PreparedShell ps = preparedShells[si];
+                int nNodes = ps.Nodes.Length;
+                int nDofs = nNodes * 6;
+                Span<double> dGlobal = dShellGlobal24[..nDofs];
+                Span<double> dLocal = dShellLocal24[..nDofs];
+
+                for (int i = 0; i < nNodes; i++)
+                {
+                    int nBase = nodeIndexLookup[ps.Nodes[i].Id] * 6;
+                    for (int d = 0; d < 6; d++)
+                    {
+                        dGlobal[(i * 6) + d] = fullNodalDisp[nBase + d];
+                    }
+                }
+
+                // Accumulate K_global * d_global - fEqGlobal into nodalInternalGlobal for exact support reaction recovery
+                double[] fEqGlobal = fEqGlobalByShell[si];
+                for (int r = 0; r < nDofs; r++)
+                {
+                    double sum = -fEqGlobal[r];
+                    int rowOffset = r * nDofs;
+                    for (int c = 0; c < nDofs; c++)
+                    {
+                        sum += ps.KGlobal[rowOffset + c] * dGlobal[c];
+                    }
+
+                    int nodeIdx = r / 6;
+                    int dofIdx = r % 6;
+                    int nBase = nodeIndexLookup[ps.Nodes[nodeIdx].Id] * 6;
+                    nodalInternalGlobal[nBase + dofIdx] += sum;
+                }
+
+                ps.Frame.GlobalToLocalDofs(dGlobal, dLocal);
+                shellResults[ps.Shell.Id] = ShellStressRecovery.Recover(ps.Shell, ps.Frame, ps.Constitutive, dLocal);
+            }
+
             // 6f. Recover support reactions at all supported nodes (both rigid restraints and elastic springs)
             var reactions = new Dictionary<string, SupportReaction>(supportByNode.Count, StringComparer.Ordinal);
 
@@ -557,7 +716,8 @@ public static class LinearStaticSolver
                 Displacements: displacements,
                 Reactions: reactions,
                 MemberResults: memberResults,
-                Diagnostics: solveResult.Diagnostics);
+                Diagnostics: solveResult.Diagnostics,
+                ShellResults: shellResults);
         }
 
         // 7. Superpose linear load combinations
@@ -722,6 +882,33 @@ public static class LinearStaticSolver
             memberResults[memberId] = new MemberResult(memberId, template.Length, endForces, combinedStations);
         }
 
+        var shellResults = new Dictionary<string, ShellElementResult>(first.ShellResults.Count, StringComparer.Ordinal);
+        foreach ((string shellId, ShellElementResult template) in first.ShellResults)
+        {
+            double thicknessMeters = template.Thickness.Meters;
+            ShellStressPoint combinedCentroid = CombineShellStressPoint(
+                combo.Factors,
+                f => caseResults[f.LoadCaseId].ShellResults[shellId].Centroid,
+                thicknessMeters);
+
+            var combinedNodes = new Dictionary<string, ShellStressPoint>(template.NodalPoints.Count, StringComparer.Ordinal);
+            foreach (string nodeId in template.NodalPoints.Keys)
+            {
+                combinedNodes[nodeId] = CombineShellStressPoint(
+                    combo.Factors,
+                    f => caseResults[f.LoadCaseId].ShellResults[shellId].NodalPoints[nodeId],
+                    thicknessMeters);
+            }
+
+            shellResults[shellId] = new ShellElementResult(
+                shellId,
+                template.ElementType,
+                template.Thickness,
+                template.SurfaceArea,
+                combinedCentroid,
+                combinedNodes);
+        }
+
         double maxResidual = combo.Factors.Max(f => caseResults[f.LoadCaseId].RelativeResidualNorm);
         return new LoadCaseResult(
             combo.Id,
@@ -730,7 +917,35 @@ public static class LinearStaticSolver
             Displacements: displacements,
             Reactions: reactions,
             MemberResults: memberResults,
-            Diagnostics: []);
+            Diagnostics: [],
+            ShellResults: shellResults);
+    }
+
+    private static ShellStressPoint CombineShellStressPoint(
+        IReadOnlyList<LoadCaseFactor> factors,
+        Func<LoadCaseFactor, ShellStressPoint> selector,
+        double thicknessMeters)
+    {
+        double nxx = 0.0, nyy = 0.0, nxy = 0.0;
+        double mxx = 0.0, myy = 0.0, mxy = 0.0;
+        double vxz = 0.0, vyz = 0.0;
+
+        foreach (LoadCaseFactor f in factors)
+        {
+            ShellStressPoint pt = selector(f);
+            double s = f.Factor;
+            nxx += s * pt.MembraneNxx;
+            nyy += s * pt.MembraneNyy;
+            nxy += s * pt.MembraneNxy;
+            mxx += s * pt.MomentMx;
+            myy += s * pt.MomentMy;
+            mxy += s * pt.MomentMxy;
+            vxz += s * pt.ShearVxz;
+            vyz += s * pt.ShearVyz;
+        }
+
+        return ShellStressPoint.FromSectionResultants(
+            nxx, nyy, nxy, mxx, myy, mxy, vxz, vyz, thicknessMeters);
     }
 
     private static bool IsDofActiveInDimension(StructuralDof dof, AnalysisDimension dimension) => dimension switch

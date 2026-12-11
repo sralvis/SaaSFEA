@@ -53,6 +53,10 @@ public sealed record StructuralModel
     public ImmutableDictionary<string, FrameMember> Members { get; init; } =
         ImmutableDictionary<string, FrameMember>.Empty;
 
+    /// <summary>Gets the immutable dictionary of 3-node/4-node flat shell elements keyed by <see cref="ShellElement.Id"/>.</summary>
+    public ImmutableDictionary<string, ShellElement> Shells { get; init; } =
+        ImmutableDictionary<string, ShellElement>.Empty;
+
     /// <summary>Gets the immutable dictionary of nodal supports keyed by <see cref="NodalSupport.Id"/>.</summary>
     public ImmutableDictionary<string, NodalSupport> Supports { get; init; } =
         ImmutableDictionary<string, NodalSupport>.Empty;
@@ -76,6 +80,10 @@ public sealed record StructuralModel
     /// <summary>Gets the immutable dictionary of member thermal loads keyed by <see cref="MemberThermalLoad.Id"/>.</summary>
     public ImmutableDictionary<string, MemberThermalLoad> MemberThermalLoads { get; init; } =
         ImmutableDictionary<string, MemberThermalLoad>.Empty;
+
+    /// <summary>Gets the immutable dictionary of shell area pressure loads keyed by <see cref="AreaPressureLoad.Id"/>.</summary>
+    public ImmutableDictionary<string, AreaPressureLoad> AreaPressureLoads { get; init; } =
+        ImmutableDictionary<string, AreaPressureLoad>.Empty;
 
     /// <summary>Gets the immutable dictionary of load combinations keyed by <see cref="LoadCombination.Id"/>.</summary>
     public ImmutableDictionary<string, LoadCombination> LoadCombinations { get; init; } =
@@ -105,6 +113,14 @@ public sealed record StructuralModel
     public StructuralModel WithoutMember(string memberId) =>
         this with { Members = Members.Remove(memberId) };
 
+    /// <summary>Returns a new <see cref="StructuralModel"/> with the specified shell element added or replaced.</summary>
+    public StructuralModel WithShell(ShellElement shell) =>
+        this with { Shells = Shells.SetItem(shell.Id, shell) };
+
+    /// <summary>Returns a new <see cref="StructuralModel"/> with the specified shell element removed.</summary>
+    public StructuralModel WithoutShell(string shellId) =>
+        this with { Shells = Shells.Remove(shellId) };
+
     /// <summary>Returns a new <see cref="StructuralModel"/> with the specified support added or replaced.</summary>
     public StructuralModel WithSupport(NodalSupport support) =>
         this with { Supports = Supports.SetItem(support.Id, support) };
@@ -128,6 +144,14 @@ public sealed record StructuralModel
     /// <summary>Returns a new <see cref="StructuralModel"/> with the specified member thermal load added or replaced.</summary>
     public StructuralModel WithMemberThermalLoad(MemberThermalLoad load) =>
         this with { MemberThermalLoads = MemberThermalLoads.SetItem(load.Id, load) };
+
+    /// <summary>Returns a new <see cref="StructuralModel"/> with the specified area pressure load added or replaced.</summary>
+    public StructuralModel WithAreaPressureLoad(AreaPressureLoad load) =>
+        this with { AreaPressureLoads = AreaPressureLoads.SetItem(load.Id, load) };
+
+    /// <summary>Returns a new <see cref="StructuralModel"/> with the specified area pressure load removed.</summary>
+    public StructuralModel WithoutAreaPressureLoad(string loadId) =>
+        this with { AreaPressureLoads = AreaPressureLoads.Remove(loadId) };
 
     /// <summary>Returns a new <see cref="StructuralModel"/> with the specified load combination added or replaced.</summary>
     public StructuralModel WithLoadCombination(LoadCombination combination) =>
@@ -205,6 +229,9 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
     /// <summary>Gets the observable collection of frame/truss members.</summary>
     public ObservableCollection<FrameMember> Members { get; } = [];
 
+    /// <summary>Gets the observable collection of 3-node/4-node shell elements.</summary>
+    public ObservableCollection<ShellElement> Shells { get; } = [];
+
     /// <summary>Gets the observable collection of nodal supports.</summary>
     public ObservableCollection<NodalSupport> Supports { get; } = [];
 
@@ -223,6 +250,9 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
     /// <summary>Gets the observable collection of member thermal loads.</summary>
     public ObservableCollection<MemberThermalLoad> MemberThermalLoads { get; } = [];
 
+    /// <summary>Gets the observable collection of shell area pressure loads.</summary>
+    public ObservableCollection<AreaPressureLoad> AreaPressureLoads { get; } = [];
+
     /// <summary>Gets the observable collection of load combinations.</summary>
     public ObservableCollection<LoadCombination> LoadCombinations { get; } = [];
 
@@ -235,12 +265,14 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
         HookCollection(Materials);
         HookCollection(CrossSections);
         HookCollection(Members);
+        HookCollection(Shells);
         HookCollection(Supports);
         HookCollection(LoadCases);
         HookCollection(NodalLoads);
         HookCollection(MemberPointLoads);
         HookCollection(MemberDistributedLoads);
         HookCollection(MemberThermalLoads);
+        HookCollection(AreaPressureLoads);
         HookCollection(LoadCombinations);
     }
 
@@ -267,12 +299,14 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
         ReplaceAll(Materials, snapshot.Materials.Values.OrderBy(m => m.Id, StringComparer.Ordinal));
         ReplaceAll(CrossSections, snapshot.CrossSections.Values.OrderBy(s => s.Id, StringComparer.Ordinal));
         ReplaceAll(Members, snapshot.Members.Values.OrderBy(m => m.Id, StringComparer.Ordinal));
+        ReplaceAll(Shells, snapshot.Shells.Values.OrderBy(s => s.Id, StringComparer.Ordinal));
         ReplaceAll(Supports, snapshot.Supports.Values.OrderBy(s => s.Id, StringComparer.Ordinal));
         ReplaceAll(LoadCases, snapshot.LoadCases.Values.OrderBy(c => c.Id, StringComparer.Ordinal));
         ReplaceAll(NodalLoads, snapshot.NodalLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal));
         ReplaceAll(MemberPointLoads, snapshot.MemberPointLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal));
         ReplaceAll(MemberDistributedLoads, snapshot.MemberDistributedLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal));
         ReplaceAll(MemberThermalLoads, snapshot.MemberThermalLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal));
+        ReplaceAll(AreaPressureLoads, snapshot.AreaPressureLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal));
         ReplaceAll(LoadCombinations, snapshot.LoadCombinations.Values.OrderBy(c => c.Id, StringComparer.Ordinal));
     }
 
@@ -286,12 +320,14 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
         Materials = Materials.ToImmutableDictionary(m => m.Id, StringComparer.Ordinal),
         CrossSections = CrossSections.ToImmutableDictionary(s => s.Id, StringComparer.Ordinal),
         Members = Members.ToImmutableDictionary(m => m.Id, StringComparer.Ordinal),
+        Shells = Shells.ToImmutableDictionary(s => s.Id, StringComparer.Ordinal),
         Supports = Supports.ToImmutableDictionary(s => s.Id, StringComparer.Ordinal),
         LoadCases = LoadCases.ToImmutableDictionary(c => c.Id, StringComparer.Ordinal),
         NodalLoads = NodalLoads.ToImmutableDictionary(l => l.Id, StringComparer.Ordinal),
         MemberPointLoads = MemberPointLoads.ToImmutableDictionary(l => l.Id, StringComparer.Ordinal),
         MemberDistributedLoads = MemberDistributedLoads.ToImmutableDictionary(l => l.Id, StringComparer.Ordinal),
         MemberThermalLoads = MemberThermalLoads.ToImmutableDictionary(l => l.Id, StringComparer.Ordinal),
+        AreaPressureLoads = AreaPressureLoads.ToImmutableDictionary(l => l.Id, StringComparer.Ordinal),
         LoadCombinations = LoadCombinations.ToImmutableDictionary(c => c.Id, StringComparer.Ordinal),
     };
 

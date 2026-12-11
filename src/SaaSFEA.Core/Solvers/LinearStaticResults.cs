@@ -1,4 +1,5 @@
 using SaaSFEA.Core.Elements;
+using SaaSFEA.Core.Elements.Shells;
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Numerics;
 using SaaSFEA.Core.Units;
@@ -215,7 +216,16 @@ public sealed record LoadCaseResult(
     IReadOnlyDictionary<string, NodalDisplacement> Displacements,
     IReadOnlyDictionary<string, SupportReaction> Reactions,
     IReadOnlyDictionary<string, MemberResult> MemberResults,
-    IReadOnlyList<SolverDiagnostic> Diagnostics);
+    IReadOnlyList<SolverDiagnostic> Diagnostics,
+    IReadOnlyDictionary<string, ShellElementResult>? ShellResults = null)
+{
+    private static readonly IReadOnlyDictionary<string, ShellElementResult> EmptyShellResults =
+        new Dictionary<string, ShellElementResult>();
+
+    /// <summary>Gets the recovered shell element stress and moment results keyed by <see cref="ShellElement.Id"/>.</summary>
+    public IReadOnlyDictionary<string, ShellElementResult> ShellResults { get; init; } =
+        ShellResults ?? EmptyShellResults;
+}
 
 /// <summary>
 /// Aggregates validation, factorization diagnostics, primary load case results, and load combination results

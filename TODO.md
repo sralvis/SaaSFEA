@@ -28,11 +28,11 @@
 - [x] Wire client-side Import/Export UI workflow and Import Diagnostics Modal with line-level warning reporting.
 
 ## Priority 5: Plates/Shells, Nonlinearity, Dynamics & Web Worker (Phase 5)
-- [ ] Implement 3-node (DKT) and 4-node (DKQ / Mindlin-Reissner) Plate/Shell elements with area pressure loading, stress recovery, and slab/wall auto-meshing.
+- [x] Implement 3-node (DKT) and 4-node (DKQ / Mindlin-Reissner) Plate/Shell elements with area pressure loading, stress recovery, and slab/wall auto-meshing.
 - [ ] Implement iterative P-Delta ($K_E + K_G$), Tension-Only / Compression-Only members and soil springs, and Rigid Diaphragms.
 - [ ] Implement Modal Eigenvalue (Lanczos/Subspace), Response Spectrum (CQC/SRSS), and Linear Buckling solvers.
 - [ ] Offload heavy solver runs to a dedicated Web Worker with typed-array transfer, live progress, and cancellation.
-- [ ] Verify against NAFEMS LE1 & FV12, MacNeal-Harder (1985), SAP2000 Ex. 2 & 13–17, and RISA-3D Probs. 8, 9, 12.
+- [ ] Verify against NAFEMS LE1 & FV12, MacNeal-Harder (1985), SAP2000 Ex. 2 & 13–17, and RISA-3D Probs. 8, 9, 12. *(Plate/shell static benchmarks verified: NAFEMS LE1, MacNeal-Harder patch & plate tests, SAP2000 Ex. 14 & 16, RISA-3D Prob. 8; modal/nonlinear benchmarks pending.)*
 
 ## Priority 6: Structural Design Codes, Calc Reports & `/tools/` Widgets (Phase 6)
 - [ ] Implement ANSI/AISC 360-22 (LRFD & ASD) steel design checks (Ch. D–H) verified against AISC v16.0 Design Examples PDF.
