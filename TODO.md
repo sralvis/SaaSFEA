@@ -35,7 +35,7 @@
 - [x] Verify against NAFEMS LE1 & FV12, MacNeal-Harder (1985), SAP2000 Ex. 2 & 13–17, and RISA-3D Probs. 8, 9, 12. *(Plate/shell static benchmarks verified: NAFEMS LE1, MacNeal-Harder patch & plate tests, SAP2000 Ex. 14 & 16, RISA-3D Prob. 8; nonlinear benchmarks verified: SAP2000 P-Delta portal frame, RISA-3D Prob. 12 P-Delta, tension-only X-bracing; modal/dynamic & buckling benchmarks verified: SAP2000 Ex. 2 Bathe & Wilson 9-story 10-bay frame, SAP2000 Ex. 15 cantilever plate, RISA-3D Prob. 9 coupled 3D modal/RSA, NAFEMS FV12 free thin square plate, and Euler column buckling.)*
 
 ## Priority 6: Structural Design Codes, Calc Reports & `/tools/` Widgets (Phase 6)
-- [ ] Implement ANSI/AISC 360-22 (LRFD & ASD) steel design checks (Ch. D–H) verified against AISC v16.0 Design Examples PDF.
+- [x] Implement ANSI/AISC 360-22 (LRFD & ASD) steel design checks (Ch. B, D–H) with structured step-by-step calculation traces, verified against published AISC v16.0 Design Examples and RISA-3D Prob 5 within <= 0.5% tolerance.
 - [ ] Implement ACI 318-19 concrete, AWC NDS wood, and AISI S100 cold-formed steel design checks.
 - [ ] Add 3D DCR/Unity Check coloring, governing load case tables, and printable/PDF calc reports with blank Author/Checker blocks.
 - [ ] Extract standalone `/tools/` mini-calculators (2D Beam, Section Lookup, 2D Truss) for `theEngineeringZone`.
