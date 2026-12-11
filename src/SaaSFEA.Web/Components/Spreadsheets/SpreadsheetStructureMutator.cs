@@ -673,6 +673,9 @@ public static class SpreadsheetStructureMutator
             double krx = cur.SpringKrxNewtonMetersPerRad;
             double kry = cur.SpringKryNewtonMetersPerRad;
             double krz = cur.SpringKrzNewtonMetersPerRad;
+            TensionCompressionFlag kxBehavior = cur.SpringKxBehavior;
+            TensionCompressionFlag kyBehavior = cur.SpringKyBehavior;
+            TensionCompressionFlag kzBehavior = cur.SpringKzBehavior;
             bool valid = true;
 
             foreach (SpreadsheetCellEdit edit in group)
@@ -730,6 +733,18 @@ public static class SpreadsheetStructureMutator
                     case "Krx": if (TryParseNonNegativeSi(edit, "Krx", out double vKrx, out string? eKrx)) krx = vKrx; else { cellErrors[(rIdx, "Krx")] = eKrx!; valid = false; } break;
                     case "Kry": if (TryParseNonNegativeSi(edit, "Kry", out double vKry, out string? eKry)) kry = vKry; else { cellErrors[(rIdx, "Kry")] = eKry!; valid = false; } break;
                     case "Krz": if (TryParseNonNegativeSi(edit, "Krz", out double vKrz, out string? eKrz)) krz = vKrz; else { cellErrors[(rIdx, "Krz")] = eKrz!; valid = false; } break;
+                    case "KxDir":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out TensionCompressionFlag fkX)) kxBehavior = fkX;
+                        else { cellErrors[(rIdx, "KxDir")] = $"Invalid spring direction '{edit.RawText}'."; valid = false; }
+                        break;
+                    case "KyDir":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out TensionCompressionFlag fkY)) kyBehavior = fkY;
+                        else { cellErrors[(rIdx, "KyDir")] = $"Invalid spring direction '{edit.RawText}'."; valid = false; }
+                        break;
+                    case "KzDir":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out TensionCompressionFlag fkZ)) kzBehavior = fkZ;
+                        else { cellErrors[(rIdx, "KzDir")] = $"Invalid spring direction '{edit.RawText}'."; valid = false; }
+                        break;
                 }
             }
 
@@ -738,7 +753,12 @@ public static class SpreadsheetStructureMutator
                 continue;
             }
 
-            var updated = new NodalSupport(id, nodeId, dx, dy, dz, rx, ry, rz, kx, ky, kz, krx, kry, krz);
+            var updated = new NodalSupport(id, nodeId, dx, dy, dz, rx, ry, rz, kx, ky, kz, krx, kry, krz)
+            {
+                SpringKxBehavior = kxBehavior,
+                SpringKyBehavior = kyBehavior,
+                SpringKzBehavior = kzBehavior,
+            };
             StageRowUpdate(entry, id, updated, writes, removals, renameMap);
         }
 
@@ -1284,7 +1304,12 @@ public static class SpreadsheetStructureMutator
                     s.RestrainDx, s.RestrainDy, s.RestrainDz,
                     s.RestrainRx, s.RestrainRy, s.RestrainRz,
                     s.SpringKxNewtonsPerMeter, s.SpringKyNewtonsPerMeter, s.SpringKzNewtonsPerMeter,
-                    s.SpringKrxNewtonMetersPerRad, s.SpringKryNewtonMetersPerRad, s.SpringKrzNewtonMetersPerRad);
+                    s.SpringKrxNewtonMetersPerRad, s.SpringKryNewtonMetersPerRad, s.SpringKrzNewtonMetersPerRad)
+                {
+                    SpringKxBehavior = s.SpringKxBehavior,
+                    SpringKyBehavior = s.SpringKyBehavior,
+                    SpringKzBehavior = s.SpringKzBehavior,
+                };
             }
         }
 
@@ -1300,11 +1325,58 @@ public static class SpreadsheetStructureMutator
             }
         }
 
+        var shells = model.Shells.ToBuilder();
+        foreach ((string shId, ShellElement sh) in model.Shells)
+        {
+            bool changed = false;
+            var nextNodes = new string[sh.NodeIds.Count];
+            for (int i = 0; i < sh.NodeIds.Count; i++)
+            {
+                string mapped = MapId(sh.NodeIds[i], renameMap);
+                nextNodes[i] = mapped;
+                if (!string.Equals(mapped, sh.NodeIds[i], StringComparison.Ordinal))
+                {
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                shells[shId] = new ShellElement(
+                    sh.Id, nextNodes, sh.MaterialId, sh.Thickness, sh.ElementType, sh.Behavior,
+                    sh.ShearCorrectionFactor, sh.DrillingStiffnessFactor, sh.MaterialAngle, sh.Label);
+            }
+        }
+
+        var diaphragms = model.RigidDiaphragms.ToBuilder();
+        foreach ((string did, RigidDiaphragm rd) in model.RigidDiaphragms)
+        {
+            string master = MapId(rd.MasterNodeId, renameMap);
+            bool changed = !string.Equals(master, rd.MasterNodeId, StringComparison.Ordinal);
+            var slaves = new List<string>(rd.SlaveNodeIds.Length);
+            foreach (string sId in rd.SlaveNodeIds)
+            {
+                string mapped = MapId(sId, renameMap);
+                slaves.Add(mapped);
+                if (!string.Equals(mapped, sId, StringComparison.Ordinal))
+                {
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                diaphragms[did] = new RigidDiaphragm(rd.Id, master, slaves, rd.Plane, rd.Label);
+            }
+        }
+
         return model with
         {
             Members = members.ToImmutable(),
             Supports = supports.ToImmutable(),
             NodalLoads = nodalLoads.ToImmutable(),
+            Shells = shells.ToImmutable(),
+            RigidDiaphragms = diaphragms.ToImmutable(),
         };
     }
 
@@ -1331,7 +1403,23 @@ public static class SpreadsheetStructureMutator
             }
         }
 
-        return model with { Members = members.ToImmutable() };
+        var shells = model.Shells.ToBuilder();
+        foreach ((string shId, ShellElement sh) in model.Shells)
+        {
+            string matId = MapId(sh.MaterialId, renameMap);
+            if (!string.Equals(matId, sh.MaterialId, StringComparison.Ordinal))
+            {
+                shells[shId] = new ShellElement(
+                    sh.Id, sh.NodeIds, matId, sh.Thickness, sh.ElementType, sh.Behavior,
+                    sh.ShearCorrectionFactor, sh.DrillingStiffnessFactor, sh.MaterialAngle, sh.Label);
+            }
+        }
+
+        return model with
+        {
+            Members = members.ToImmutable(),
+            Shells = shells.ToImmutable(),
+        };
     }
 
     private static StructuralModel CascadeSectionRenames(StructuralModel model, Dictionary<string, string> renameMap)
@@ -1405,5 +1493,309 @@ public static class SpreadsheetStructureMutator
             MemberPointLoads = point.ToImmutable(),
             MemberThermalLoads = thermal.ToImmutable(),
         };
+    }
+
+    /// <summary>Applies a batch edit request to the Plate/Shell Elements table.</summary>
+    public static (StructuralModel Model, SpreadsheetBatchEditResult Result) ApplyShellsBatch(
+        StructuralModel model,
+        IReadOnlyList<ShellElement> orderedRows,
+        SpreadsheetBatchEditRequest request)
+    {
+        var cellErrors = new Dictionary<(int, string), string>();
+        List<string> nodeIds = model.Nodes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        string[] defNodes =
+        [
+            nodeIds.ElementAtOrDefault(0) ?? "N1",
+            nodeIds.ElementAtOrDefault(1) ?? "N2",
+            nodeIds.ElementAtOrDefault(2) ?? "N3",
+            nodeIds.ElementAtOrDefault(3) ?? "N4",
+        ];
+        string defMat = model.Materials.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "MAT-CONC-4000";
+
+        var rowsByIndex = InitWorkingRows(orderedRows, s => s.Id, "S", (_, id) =>
+            ShellElement.CreateQuad4(id, defNodes[0], defNodes[1], defNodes[2], defNodes[3], defMat, Length.FromInches(8.0)),
+            request, allowAdd: true, cellErrors);
+
+        var writes = new List<(string Key, ShellElement Value)>();
+        var removals = new List<string>();
+        var renameMap = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (IGrouping<int, SpreadsheetCellEdit> group in request.Edits.GroupBy(e => e.RowIndex))
+        {
+            int rIdx = group.Key;
+            if (!rowsByIndex.TryGetValue(rIdx, out WorkingRow<ShellElement>? entry))
+            {
+                continue;
+            }
+
+            ShellElement cur = entry.Row;
+            string id = entry.ResolvedId;
+            IReadOnlyList<string> nodes = cur.NodeIds;
+            string materialId = cur.MaterialId;
+            double thicknessM = cur.Thickness.Meters;
+            ShellElementType elemType = cur.ElementType;
+            ShellBehavior behavior = cur.Behavior;
+            double angleRad = cur.MaterialAngle.Radians;
+            string? label = cur.Label;
+            bool valid = true;
+
+            foreach (SpreadsheetCellEdit edit in group)
+            {
+                switch (edit.ColumnKey)
+                {
+                    case "Nodes":
+                        List<string> parsedNodes = ParseNodeIdList(edit.RawText);
+                        if (parsedNodes.Count is not (3 or 4))
+                        {
+                            cellErrors[(rIdx, "Nodes")] = "Enter 3 (DKT) or 4 (Quad4) node IDs separated by commas or spaces.";
+                            valid = false;
+                        }
+                        else
+                        {
+                            nodes = parsedNodes;
+                            if (parsedNodes.Count == 3 && elemType != ShellElementType.DktTriangle3)
+                            {
+                                elemType = ShellElementType.DktTriangle3;
+                            }
+                            else if (parsedNodes.Count == 4 && elemType == ShellElementType.DktTriangle3)
+                            {
+                                elemType = ShellElementType.MindlinQuad4;
+                            }
+                        }
+
+                        break;
+
+                    case "MaterialId":
+                        if (string.IsNullOrWhiteSpace(edit.RawText))
+                        {
+                            cellErrors[(rIdx, "MaterialId")] = "Material ID cannot be blank.";
+                            valid = false;
+                        }
+                        else
+                        {
+                            materialId = edit.RawText.Trim();
+                        }
+
+                        break;
+
+                    case "Thickness":
+                        if (TryParsePositiveSi(edit, "Thickness", out double vT, out string? eT))
+                        {
+                            thicknessM = vT;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "Thickness")] = eT!;
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "ElementType":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out ShellElementType et))
+                        {
+                            elemType = et;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "ElementType")] = $"Invalid ShellElementType '{edit.RawText}'.";
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "Behavior":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out ShellBehavior bh))
+                        {
+                            behavior = bh;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "Behavior")] = $"Invalid ShellBehavior '{edit.RawText}'.";
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "MaterialAngle":
+                        if (TryParseFiniteSi(edit, out double vAng, out string? eAng))
+                        {
+                            angleRad = vAng;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "MaterialAngle")] = eAng!;
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "Label":
+                        label = string.IsNullOrWhiteSpace(edit.RawText) ? null : edit.RawText.Trim();
+                        break;
+                }
+            }
+
+            if (!valid)
+            {
+                continue;
+            }
+
+            int reqNodes = elemType == ShellElementType.DktTriangle3 ? 3 : 4;
+            if (nodes.Count != reqNodes)
+            {
+                cellErrors[(rIdx, "Nodes")] = $"{elemType} requires exactly {reqNodes} node IDs (got {nodes.Count}).";
+                continue;
+            }
+
+            var updated = new ShellElement(
+                id,
+                nodes,
+                materialId,
+                Length.FromMeters(thicknessM),
+                elemType,
+                behavior,
+                cur.ShearCorrectionFactor,
+                cur.DrillingStiffnessFactor,
+                Angle.FromRadians(angleRad),
+                label);
+
+            StageRowUpdate(entry, id, updated, writes, removals, renameMap);
+        }
+
+        StructuralModel nextModel = model with { Shells = ApplyDictionaryChanges(model.Shells, removals, writes) };
+        if (renameMap.Count > 0)
+        {
+            nextModel = CascadeShellRenames(nextModel, renameMap);
+        }
+
+        return (nextModel, BuildResult(cellErrors));
+    }
+
+    /// <summary>Applies a batch edit request to the Rigid Diaphragms table.</summary>
+    public static (StructuralModel Model, SpreadsheetBatchEditResult Result) ApplyRigidDiaphragmsBatch(
+        StructuralModel model,
+        IReadOnlyList<RigidDiaphragm> orderedRows,
+        SpreadsheetBatchEditRequest request)
+    {
+        var cellErrors = new Dictionary<(int, string), string>();
+        List<string> nodeIds = model.Nodes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        string defMaster = nodeIds.ElementAtOrDefault(0) ?? "N1";
+        string defSlave = nodeIds.ElementAtOrDefault(1) ?? "N2";
+
+        var rowsByIndex = InitWorkingRows(orderedRows, d => d.Id, "DIA-", (_, id) =>
+            new RigidDiaphragm(id, defMaster, [defSlave], DiaphragmPlane.XZ),
+            request, allowAdd: true, cellErrors);
+
+        var writes = new List<(string Key, RigidDiaphragm Value)>();
+        var removals = new List<string>();
+        var renameMap = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (IGrouping<int, SpreadsheetCellEdit> group in request.Edits.GroupBy(e => e.RowIndex))
+        {
+            int rIdx = group.Key;
+            if (!rowsByIndex.TryGetValue(rIdx, out WorkingRow<RigidDiaphragm>? entry))
+            {
+                continue;
+            }
+
+            RigidDiaphragm cur = entry.Row;
+            string id = entry.ResolvedId;
+            string master = cur.MasterNodeId;
+            IReadOnlyList<string> slaves = cur.SlaveNodeIds.OrderBy(k => k, StringComparer.Ordinal).ToList();
+            DiaphragmPlane plane = cur.Plane;
+            string? label = cur.Label;
+            bool valid = true;
+
+            foreach (SpreadsheetCellEdit edit in group)
+            {
+                switch (edit.ColumnKey)
+                {
+                    case "MasterNodeId":
+                        if (string.IsNullOrWhiteSpace(edit.RawText))
+                        {
+                            cellErrors[(rIdx, "MasterNodeId")] = "Master node ID cannot be blank.";
+                            valid = false;
+                        }
+                        else
+                        {
+                            master = edit.RawText.Trim();
+                        }
+
+                        break;
+
+                    case "SlaveNodes":
+                        List<string> parsed = ParseNodeIdList(edit.RawText);
+                        if (parsed.Count == 0)
+                        {
+                            cellErrors[(rIdx, "SlaveNodes")] = "Enter at least one slave node ID separated by commas or spaces.";
+                            valid = false;
+                        }
+                        else
+                        {
+                            slaves = parsed;
+                        }
+
+                        break;
+
+                    case "Plane":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out DiaphragmPlane pl))
+                        {
+                            plane = pl;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "Plane")] = $"Invalid DiaphragmPlane '{edit.RawText}'. Expected XZ, XY, or YZ.";
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "Label":
+                        label = string.IsNullOrWhiteSpace(edit.RawText) ? null : edit.RawText.Trim();
+                        break;
+                }
+            }
+
+            if (!valid)
+            {
+                continue;
+            }
+
+            var updated = new RigidDiaphragm(id, master, slaves, plane, label);
+            StageRowUpdate(entry, id, updated, writes, removals, renameMap);
+        }
+
+        return (model with { RigidDiaphragms = ApplyDictionaryChanges(model.RigidDiaphragms, removals, writes) }, BuildResult(cellErrors));
+    }
+
+    internal static List<string> ParseNodeIdList(string? raw) =>
+        string.IsNullOrWhiteSpace(raw)
+            ? []
+            : raw.Split([',', ';', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+    private static StructuralModel CascadeShellRenames(StructuralModel model, Dictionary<string, string> renameMap)
+    {
+        var areaLoads = model.AreaPressureLoads.ToBuilder();
+        foreach ((string lid, AreaPressureLoad al) in model.AreaPressureLoads)
+        {
+            string shellId = MapId(al.ShellId, renameMap);
+            if (!string.Equals(shellId, al.ShellId, StringComparison.Ordinal))
+            {
+                areaLoads[lid] = al.Distribution switch
+                {
+                    AreaPressureDistribution.Hydrostatic => AreaPressureLoad.Hydrostatic(
+                        al.Id, al.LoadCaseId, shellId, al.Direction, al.ReferenceElevation,
+                        al.PressureGradientNewtonsPerCubicMeter, al.Pressure, al.ElevationAxis, al.ClampNegativeToZero),
+                    AreaPressureDistribution.NodalVarying => AreaPressureLoad.NodalVarying(
+                        al.Id, al.LoadCaseId, shellId, al.Direction, al.NodalPressures ?? []),
+                    _ => AreaPressureLoad.Uniform(al.Id, al.LoadCaseId, shellId, al.Direction, al.Pressure),
+                };
+            }
+        }
+
+        return model with { AreaPressureLoads = areaLoads.ToImmutable() };
     }
 }

@@ -67,12 +67,20 @@
         BoolCol("Ry", "Restrain global Y rotation", s => s.RestrainRy),
         BoolCol("Rz", "Restrain global Z rotation", s => s.RestrainRz),
         SpringTransCol("Kx", "Elastic translational spring stiffness along global X (>= 0)", s => s.SpringKxNewtonsPerMeter),
+        SpringDirCol("KxDir", "Kx tension/compression nonlinearity mode", s => s.SpringKxBehavior),
         SpringTransCol("Ky", "Elastic translational spring stiffness along global Y (>= 0)", s => s.SpringKyNewtonsPerMeter),
+        SpringDirCol("KyDir", "Ky tension/compression nonlinearity mode", s => s.SpringKyBehavior),
         SpringTransCol("Kz", "Elastic translational spring stiffness along global Z (>= 0)", s => s.SpringKzNewtonsPerMeter),
+        SpringDirCol("KzDir", "Kz tension/compression nonlinearity mode", s => s.SpringKzBehavior),
         SpringRotCol("Krx", "Elastic rotational spring stiffness about global X (>= 0)", s => s.SpringKrxNewtonMetersPerRad),
         SpringRotCol("Kry", "Elastic rotational spring stiffness about global Y (>= 0)", s => s.SpringKryNewtonMetersPerRad),
         SpringRotCol("Krz", "Elastic rotational spring stiffness about global Z (>= 0)", s => s.SpringKrzNewtonMetersPerRad),
     ];
+
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> SpringDirectionOptions =
+        Enum.GetValues<TensionCompressionFlag>()
+            .Select(f => new SpreadsheetSelectOption(f.ToString(), f.ToString()))
+            .ToList();
 
     private IReadOnlyList<SpreadsheetSelectOption> GetNodeOptions() =>
         State.CurrentModel.Nodes.Keys
@@ -115,6 +123,21 @@
             DecimalPlaces = 2,
             WidthCss = "102px",
             GetSiDouble = s => getter(s),
+        };
+
+    private static SpreadsheetColumn<NodalSupport> SpringDirCol(
+        string key,
+        string tooltip,
+        Func<NodalSupport, TensionCompressionFlag> getter) =>
+        new()
+        {
+            Key = key,
+            Header = key,
+            Tooltip = tooltip,
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = SpringDirectionOptions,
+            WidthCss = "116px",
+            GetText = s => getter(s).ToString(),
         };
 
     private void AddSupport()

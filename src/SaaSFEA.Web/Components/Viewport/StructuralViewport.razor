@@ -1,4 +1,6 @@
 @using System.Globalization
+@using SaaSFEA.Core.Elements.Shells
+@using SaaSFEA.Core.Solvers.Dynamics
 @implements IAsyncDisposable
 @inject ModelStateService State
 @inject IJSRuntime JS
@@ -53,6 +55,15 @@
                         <span class="ez-tile-badge">3D</span>
                         <span class="ez-tile-name">3D Space Frame</span>
                         <span class="ez-tile-desc">3D moment frame + ASCE 7-22 combos</span>
+                    </button>
+
+                    <button type="button"
+                            class="ez-template-tile"
+                            title="Generate a 3D meshed concrete slab with perimeter supports and area pressure"
+                            @onclick="() => OnQuickTemplate.InvokeAsync(StructuralTemplateKind.PlateSlab3D)">
+                        <span class="ez-tile-badge">3D SHELL</span>
+                        <span class="ez-tile-name">3D Plate Slab</span>
+                        <span class="ez-tile-desc">Meshed Quad4 slab + surface pressure</span>
                     </button>
                 </div>
 
@@ -216,6 +227,16 @@
             Loads
         </button>
 
+        @if (State.CurrentModel.Shells.Count > 0)
+        {
+            <button type="button"
+                    class="ez-btn ez-btn-xs @(State.ShowShellWireframe ? "ez-btn-active" : "")"
+                    title="Toggle plate/shell element mesh outlines"
+                    @onclick="State.ToggleShellWireframe">
+                Shell Mesh
+            </button>
+        }
+
         @if (State.AnalysisResult is { IsSuccess: true })
         {
             <button type="button"
@@ -260,11 +281,90 @@
                 <option value="@ViewportDiagramKind.MomentY">Moment (My)</option>
                 <option value="@ViewportDiagramKind.Torsion">Torsion (T)</option>
             </select>
+
+            @if (State.CurrentModel.Shells.Count > 0)
+            {
+                <select class="ez-select ez-vp-diagram-select"
+                        aria-label="Shell stress or moment contour"
+                        title="Map Von Mises stress, bending moments (Mx, My, Mxy, M1), membrane Nxx, or deflection onto shell meshes"
+                        value="@State.ActiveShellContour"
+                        @onchange="OnShellContourChanged">
+                    <option value="@ViewportShellContourKind.None">Contour: Off</option>
+                    <option value="@ViewportShellContourKind.VonMisesMax">Von Mises (Max)</option>
+                    <option value="@ViewportShellContourKind.VonMisesTop">Von Mises (Top)</option>
+                    <option value="@ViewportShellContourKind.VonMisesBottom">Von Mises (Bot)</option>
+                    <option value="@ViewportShellContourKind.MomentMx">Moment (Mx)</option>
+                    <option value="@ViewportShellContourKind.MomentMy">Moment (My)</option>
+                    <option value="@ViewportShellContourKind.MomentMxy">Twist (Mxy)</option>
+                    <option value="@ViewportShellContourKind.PrincipalMoment1">Principal M1</option>
+                    <option value="@ViewportShellContourKind.MembraneNxx">Membrane Nxx</option>
+                    <option value="@ViewportShellContourKind.Displacement">Deflection |δ|</option>
+                </select>
+            }
+        }
+
+        @if (HasAnyEigenModes)
+        {
+            <select class="ez-select ez-vp-diagram-select"
+                    aria-label="Animated vibration or buckling mode shape"
+                    title="Select modal or buckling mode shape to animate at 60 fps"
+                    value="@ActiveModeSelectionKey"
+                    @onchange="OnModeSelectionChanged">
+                <option value="None">Mode: Off</option>
+                @if (State.ModalResult is { IsSuccess: true } mr)
+                {
+                    @foreach (var mode in mr.Modes)
+                    {
+                        <option value="@($"Modal:{mode.ModeNumber}")">Mode @mode.ModeNumber (@($"{mode.FrequencyHz:F2} Hz"))</option>
+                    }
+                }
+                @if (State.BucklingResult is { IsSuccess: true } br)
+                {
+                    @foreach (var mode in br.Modes)
+                    {
+                        <option value="@($"Buckling:{mode.ModeNumber}")">Buckling @mode.ModeNumber (@($"λ={mode.LoadFactor:F2}"))</option>
+                    }
+                }
+            </select>
+
+            @if (State.ActiveModeSource != ViewportModeSource.None)
+            {
+                <button type="button"
+                        class="ez-btn ez-btn-xs @(State.AnimateModeShape ? "ez-btn-active" : "")"
+                        title="Play or pause continuous 60 fps sinusoidal mode shape animation"
+                        @onclick="() => State.SetAnimateModeShape(!State.AnimateModeShape)">
+                    @(State.AnimateModeShape ? "⏸ Pause" : "▶ Animate")
+                </button>
+
+                <label class="ez-vp-scale-wrap" title="Adjust mode oscillation speed">
+                    <span class="ez-vp-scale-lbl ez-mono">@($"{State.ModeAnimationSpeed:F1}Hz")</span>
+                    <input type="range"
+                           class="ez-vp-slider"
+                           min="0.2"
+                           max="3.0"
+                           step="0.2"
+                           aria-label="Mode animation speed"
+                           value="@State.ModeAnimationSpeed.ToString("F1", CultureInfo.InvariantCulture)"
+                           @oninput="OnModeSpeedChanged" />
+                </label>
+
+                <label class="ez-vp-scale-wrap" title="Adjust mode shape amplitude multiplier">
+                    <span class="ez-vp-scale-lbl ez-mono">@($"{State.ModeAmplitudeMultiplier:F1}x")</span>
+                    <input type="range"
+                           class="ez-vp-slider"
+                           min="0.2"
+                           max="5.0"
+                           step="0.2"
+                           aria-label="Mode amplitude multiplier"
+                           value="@State.ModeAmplitudeMultiplier.ToString("F1", CultureInfo.InvariantCulture)"
+                           @oninput="OnModeAmplitudeChanged" />
+                </label>
+            }
         }
     </div>
 
-    @* Bottom-Left HUD: Live Cursor Coordinates / Selection Info / Diagram Legend *@
-    @if (State.CurrentModel.Nodes.Count > 0 || _toolMode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember || _latestLegend is not null)
+    @* Bottom-Left HUD: Live Cursor Coordinates / Selection Info / Diagram & Contour Legends *@
+    @if (State.CurrentModel.Nodes.Count > 0 || _toolMode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember || _latestLegend is not null || _latestShellLegend is not null || _latestModeLegend is not null)
     {
         <div class="ez-viewport-hud-bl">
             @if (_toolMode is ViewportToolMode.DrawNode or ViewportToolMode.DrawMember && _hasCursorSnap)
@@ -325,6 +425,42 @@
                     }
                 </span>
             }
+            else if (State.SelectedShellId is not null && State.CurrentModel.Shells.TryGetValue(State.SelectedShellId, out ShellElement? sh))
+            {
+                <span>
+                    Shell <strong>@sh.Id</strong> (@sh.ElementType): t=@FormatLen(sh.Thickness.Meters, 3)
+                    @if (TryGetActiveShellResult(sh.Id, out ShellElementResult? sr))
+                    {
+                        <span class="ez-vp-sep">|</span>
+                        <span class="ez-mono">
+                            Peak σ_VM=@State.ActiveUnits.Format(sr!.MaxVonMises, 2),
+                            Mx=@(FormatMomentPerLen(sr.Centroid.MomentMx)),
+                            My=@(FormatMomentPerLen(sr.Centroid.MomentMy))
+                        </span>
+                    }
+                </span>
+            }
+            else if (_latestModeLegend is not null)
+            {
+                <div class="ez-vp-legend">
+                    <span class="ez-badge ez-badge-accent">@(_latestModeLegend.Source == ViewportModeSource.Modal ? "MODAL" : "BUCKLING")</span>
+                    <strong>@_latestModeLegend.Label</strong>
+                    <span class="ez-mono">(@(State.AnimateModeShape ? "60 fps Live" : "Paused"))</span>
+                </div>
+            }
+            else if (_latestShellLegend is not null)
+            {
+                <div class="ez-vp-legend">
+                    <strong>@_latestShellLegend.Title:</strong>
+                    <span class="ez-mono">@_latestShellLegend.MinDisplayValue.ToString("G4", CultureInfo.InvariantCulture)</span>
+                    <span class="ez-vp-contour-bar" title="Scalar contour color ramp from minimum (blue) to maximum (red)"></span>
+                    <span class="ez-mono">@_latestShellLegend.MaxDisplayValue.ToString("G4", CultureInfo.InvariantCulture) @_latestShellLegend.UnitSymbol</span>
+                    @if (!string.IsNullOrEmpty(_latestShellLegend.PeakShellId))
+                    {
+                        <span class="ez-badge ez-badge-accent">Peak: @_latestShellLegend.PeakShellId</span>
+                    }
+                </div>
+            }
             else if (_latestLegend is not null)
             {
                 <div class="ez-vp-legend">
@@ -383,7 +519,12 @@
     private SceneSignature? _lastSceneSignature;
     private string? _lastSelectedNodeId;
     private string? _lastSelectedMemberId;
+    private string? _lastSelectedShellId;
+    private bool _lastAnimateModeShape = true;
+    private double _lastModeSpeed = 1.0;
     private ViewportDiagramLegend? _latestLegend;
+    private ViewportShellContourLegend? _latestShellLegend;
+    private ViewportModeLegend? _latestModeLegend;
     private double _lastMaxDispMeters;
     private double _lastEffectiveDefScale;
     private long _lastWorkspaceEpoch = -1;
@@ -394,6 +535,8 @@
         AnalysisDimension Dimension,
         UnitPreset UnitPreset,
         LinearStaticAnalysisResult? AnalysisResult,
+        ModalAnalysisResult? ModalResult,
+        LinearBucklingResult? BucklingResult,
         string? SelectedResultCaseId,
         bool ShowGrid,
         bool SnapToGrid,
@@ -403,9 +546,22 @@
         double DeformedScaleMultiplier,
         ViewportDiagramKind DiagramKind,
         double DiagramScaleMultiplier,
+        bool ShowShellWireframe,
+        ViewportShellContourKind ShellContourKind,
+        ViewportModeSource ActiveModeSource,
+        int SelectedModeNumber,
+        double ModeAmplitudeMultiplier,
         bool ShowReactionArrows,
         bool ShowAppliedLoads,
         bool ShowLabels);
+
+    private bool HasAnyEigenModes =>
+        (State.ModalResult is { IsSuccess: true, Modes.Count: > 0 }) ||
+        (State.BucklingResult is { IsSuccess: true, Modes.Count: > 0 });
+
+    private string ActiveModeSelectionKey => State.ActiveModeSource == ViewportModeSource.None
+        ? "None"
+        : $"{State.ActiveModeSource}:{State.SelectedModeNumber}";
 
     /// <summary>Invoked when the user clicks a quick template card from the empty state.</summary>
     [Parameter] public EventCallback<StructuralTemplateKind> OnQuickTemplate { get; set; }
@@ -487,6 +643,11 @@
                 DeformedScaleMultiplier = State.DeformedScaleMultiplier,
                 DiagramKind = State.ActiveDiagram,
                 DiagramScaleMultiplier = State.DiagramScaleMultiplier,
+                ShowShellWireframe = State.ShowShellWireframe,
+                ShellContourKind = State.ActiveShellContour,
+                ActiveModeSource = State.ActiveModeSource,
+                SelectedModeNumber = State.SelectedModeNumber,
+                ModeAmplitudeMultiplier = State.ModeAmplitudeMultiplier,
                 ShowReactionArrows = State.ShowReactionArrows,
                 ShowAppliedLoads = State.ShowAppliedLoads,
                 ShowLabels = State.ShowLabels,
@@ -498,13 +659,19 @@
                 State.ActiveUnits,
                 activeRes,
                 renderOptions,
-                activeCaseForLoads);
+                activeCaseForLoads,
+                State.ModalResult,
+                State.BucklingResult);
 
             ViewportDiagramLegend? prevLegend = _latestLegend;
+            ViewportShellContourLegend? prevShellLegend = _latestShellLegend;
+            ViewportModeLegend? prevModeLegend = _latestModeLegend;
             double prevMaxDisp = _lastMaxDispMeters;
             double prevScale = _lastEffectiveDefScale;
 
             _latestLegend = payload.DiagramLegend;
+            _latestShellLegend = payload.ShellContourLegend;
+            _latestModeLegend = payload.ModeLegend;
             _lastMaxDispMeters = payload.MaxDisplacementMeters;
             _lastEffectiveDefScale = payload.EffectiveDeformedScale;
 
@@ -518,9 +685,16 @@
 
             _lastSelectedNodeId = State.SelectedNodeId;
             _lastSelectedMemberId = State.SelectedMemberId;
-            await _viewportModule.InvokeVoidAsync("setSelection", _canvasHost, _lastSelectedNodeId, _lastSelectedMemberId);
+            _lastSelectedShellId = State.SelectedShellId;
+            await _viewportModule.InvokeVoidAsync("setSelection", _canvasHost, _lastSelectedNodeId, _lastSelectedMemberId, _lastSelectedShellId);
+
+            _lastAnimateModeShape = State.AnimateModeShape;
+            _lastModeSpeed = State.ModeAnimationSpeed;
+            await _viewportModule.InvokeVoidAsync("setModeAnimation", _canvasHost, _lastAnimateModeShape, _lastModeSpeed);
 
             if (!Equals(prevLegend, _latestLegend) ||
+                !Equals(prevShellLegend, _latestShellLegend) ||
+                !Equals(prevModeLegend, _latestModeLegend) ||
                 Math.Abs(prevMaxDisp - _lastMaxDispMeters) > 1e-12 ||
                 Math.Abs(prevScale - _lastEffectiveDefScale) > 1e-12)
             {
@@ -531,11 +705,21 @@
         }
 
         if (!string.Equals(_lastSelectedNodeId, State.SelectedNodeId, StringComparison.Ordinal) ||
-            !string.Equals(_lastSelectedMemberId, State.SelectedMemberId, StringComparison.Ordinal))
+            !string.Equals(_lastSelectedMemberId, State.SelectedMemberId, StringComparison.Ordinal) ||
+            !string.Equals(_lastSelectedShellId, State.SelectedShellId, StringComparison.Ordinal))
         {
             _lastSelectedNodeId = State.SelectedNodeId;
             _lastSelectedMemberId = State.SelectedMemberId;
-            await _viewportModule.InvokeVoidAsync("setSelection", _canvasHost, _lastSelectedNodeId, _lastSelectedMemberId);
+            _lastSelectedShellId = State.SelectedShellId;
+            await _viewportModule.InvokeVoidAsync("setSelection", _canvasHost, _lastSelectedNodeId, _lastSelectedMemberId, _lastSelectedShellId);
+        }
+
+        if (_lastAnimateModeShape != State.AnimateModeShape ||
+            Math.Abs(_lastModeSpeed - State.ModeAnimationSpeed) > 1e-6)
+        {
+            _lastAnimateModeShape = State.AnimateModeShape;
+            _lastModeSpeed = State.ModeAnimationSpeed;
+            await _viewportModule.InvokeVoidAsync("setModeAnimation", _canvasHost, _lastAnimateModeShape, _lastModeSpeed);
         }
     }
 
@@ -544,6 +728,8 @@
         State.Dimension,
         State.ActiveUnits.Preset,
         State.AnalysisResult,
+        State.ModalResult,
+        State.BucklingResult,
         State.SelectedResultCaseId,
         State.ShowGrid,
         State.SnapToGrid,
@@ -553,6 +739,11 @@
         State.DeformedScaleMultiplier,
         State.ActiveDiagram,
         State.DiagramScaleMultiplier,
+        State.ShowShellWireframe,
+        State.ActiveShellContour,
+        State.ActiveModeSource,
+        State.SelectedModeNumber,
+        State.ModeAmplitudeMultiplier,
         State.ShowReactionArrows,
         State.ShowAppliedLoads,
         State.ShowLabels);
@@ -645,6 +836,62 @@
         return res is not null && res.MemberResults.TryGetValue(memberId, out memberResult);
     }
 
+    private bool TryGetActiveShellResult(string shellId, out ShellElementResult? shellResult)
+    {
+        shellResult = null;
+        LoadCaseResult? res = State.GetActiveResultCase();
+        return res is not null && res.ShellResults.TryGetValue(shellId, out shellResult);
+    }
+
+    private string FormatMomentPerLen(double valNmPerM)
+    {
+        UnitSystem u = State.ActiveUnits;
+        double scale = u.ToDisplay(Moment.FromNewtonMeters(1.0)) / u.ToDisplay(Length.FromMeters(1.0));
+        return $"{(valNmPerM * scale).ToString("F2", CultureInfo.InvariantCulture)} {u.MomentSymbol}/{u.LengthSymbol}";
+    }
+
+    private void OnShellContourChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<ViewportShellContourKind>(e.Value?.ToString(), out var kind))
+        {
+            State.SetActiveShellContour(kind);
+        }
+    }
+
+    private void OnModeSelectionChanged(ChangeEventArgs e)
+    {
+        string raw = e.Value?.ToString() ?? "None";
+        if (string.Equals(raw, "None", StringComparison.Ordinal))
+        {
+            State.SelectModeShape(ViewportModeSource.None, 1);
+            return;
+        }
+
+        string[] parts = raw.Split(':');
+        if (parts.Length == 2 &&
+            Enum.TryParse<ViewportModeSource>(parts[0], out var source) &&
+            int.TryParse(parts[1], CultureInfo.InvariantCulture, out int num))
+        {
+            State.SelectModeShape(source, num);
+        }
+    }
+
+    private void OnModeSpeedChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double speed))
+        {
+            State.SetModeAnimationSpeed(speed);
+        }
+    }
+
+    private void OnModeAmplitudeChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double amp))
+        {
+            State.SetModeAmplitudeMultiplier(amp);
+        }
+    }
+
     /// <summary>Handles node picking from Three.js pointer click.</summary>
     [JSInvokable]
     public void HandleViewportNodePickedAsync(string nodeId) => State.SelectNode(nodeId);
@@ -652,6 +899,10 @@
     /// <summary>Handles member picking from Three.js pointer click.</summary>
     [JSInvokable]
     public void HandleViewportMemberPickedAsync(string memberId) => State.SelectMember(memberId);
+
+    /// <summary>Handles plate/shell picking from Three.js pointer click.</summary>
+    [JSInvokable]
+    public void HandleViewportShellPickedAsync(string shellId) => State.SelectShell(shellId);
 
     /// <summary>Clears active node/member selection when clicking empty canvas space.</summary>
     [JSInvokable]

@@ -1,0 +1,322 @@
+@using System.Globalization
+@using SaaSFEA.Core.Solvers.Dynamics
+@using SaaSFEA.Core.Solvers.Nonlinear
+@inject ModelStateService State
+
+<div class="ez-inspector-form">
+    <div class="ez-panel-toolbar">
+        <div class="ez-panel-btn-row">
+            <span class="ez-panel-hint">
+                Validation:
+                @if (State.ValidationResult.IsValid)
+                {
+                    <strong style="color: var(--ez-success);">Passed (@State.ValidationResult.Warnings.Count warn)</strong>
+                }
+                else
+                {
+                    <strong style="color: var(--ez-danger);">@State.ValidationResult.Errors.Count error(s)</strong>
+                }
+            </span>
+
+            <span class="ez-badge @(State.UsesDedicatedWorker ? "ez-badge-success" : "ez-badge-accent")"
+                  title="Solver runs inside a Dedicated ES Module Web Worker transferring packed binary arrays off the UI thread">
+                @(State.UsesDedicatedWorker ? "Web Worker Thread" : "In-Process Engine")
+            </span>
+        </div>
+
+        <div class="ez-panel-btn-row">
+            @if (State.IsSolving)
+            {
+                <button type="button"
+                        class="ez-btn ez-btn-danger"
+                        title="Terminate Web Worker immediately"
+                        @onclick="State.CancelAnalysis">
+                    ✕ Cancel Worker
+                </button>
+            }
+
+            <button type="button"
+                    class="ez-btn ez-btn-primary"
+                    disabled="@State.IsSolving"
+                    title="Execute selected solver pipeline in Web Worker and capture convergence logs"
+                    @onclick="RunAsync">
+                @(State.IsSolving
+                    ? $"Solving {(State.CurrentProgress?.PercentComplete ?? 0):F0}%…"
+                    : "▶ Run Solver Pipeline")
+            </button>
+        </div>
+    </div>
+
+    <div class="ez-form-row">
+        <label class="ez-field" title="Select primary analysis type executed in the worker">
+            <span>Primary Solver Mode</span>
+            <select class="ez-select" value="@State.SolverMode" @onchange="OnSolverModeChanged">
+                <option value="@SolverRunMode.LinearStatic">First-Order Linear Static</option>
+                <option value="@SolverRunMode.NonlinearPDelta">Nonlinear / Second-Order P-Delta + T/C Gaps</option>
+                <option value="@SolverRunMode.ModalOnly">Undamped Modal Vibration Modes</option>
+                <option value="@SolverRunMode.BucklingOnly">Linear Elastic Buckling</option>
+            </select>
+        </label>
+
+        @if (State.SolverMode is SolverRunMode.LinearStatic or SolverRunMode.NonlinearPDelta)
+        {
+            <label class="ez-field" title="Also extract natural vibration modes and frequencies after static solve">
+                <span>Secondary Eigenvalues</span>
+                <span style="display:flex; gap:12px; align-items:center; min-height:28px;">
+                    <label style="display:flex; gap:5px; align-items:center; font-size:12px; color:var(--ez-text-primary);">
+                        <input type="checkbox" checked="@State.AlsoRunModal" @onchange="OnAlsoModalChanged" />
+                        Extract Modal Modes
+                    </label>
+                    <label style="display:flex; gap:5px; align-items:center; font-size:12px; color:var(--ez-text-primary);">
+                        <input type="checkbox" checked="@State.AlsoRunBuckling" @onchange="OnAlsoBucklingChanged" />
+                        Extract Buckling
+                    </label>
+                </span>
+            </label>
+        }
+    </div>
+
+    @if (State.SolverMode == SolverRunMode.NonlinearPDelta)
+    {
+        <div class="ez-form-row">
+            <label class="ez-field" title="Include geometric stiffness K_G iteration">
+                <span>P-Delta Options</span>
+                <span style="display:flex; gap:12px; align-items:center; min-height:28px;">
+                    <label style="display:flex; gap:5px; align-items:center; font-size:12px; color:var(--ez-text-primary);">
+                        <input type="checkbox"
+                               checked="@State.NonlinearConfig.EnablePDelta"
+                               @onchange="e => UpdateNl(c => c with { EnablePDelta = (bool)(e.Value ?? false) })" />
+                        Enable P-Delta (K_G)
+                    </label>
+                    <label style="display:flex; gap:5px; align-items:center; font-size:12px; color:var(--ez-text-primary);">
+                        <input type="checkbox"
+                               checked="@State.NonlinearConfig.EnableTensionCompressionOnly"
+                               @onchange="e => UpdateNl(c => c with { EnableTensionCompressionOnly = (bool)(e.Value ?? false) })" />
+                        T/C-Only Members &amp; Springs
+                    </label>
+                    <label style="display:flex; gap:5px; align-items:center; font-size:12px; color:var(--ez-text-primary);">
+                        <input type="checkbox"
+                               checked="@State.NonlinearConfig.EnableRigidDiaphragms"
+                               @onchange="e => UpdateNl(c => c with { EnableRigidDiaphragms = (bool)(e.Value ?? false) })" />
+                        Rigid Diaphragms
+                    </label>
+                </span>
+            </label>
+
+            <label class="ez-field" title="Geometric stiffness matrix formulation">
+                <span>K_G Formulation</span>
+                <select class="ez-select"
+                        value="@State.NonlinearConfig.PDeltaFormulation"
+                        @onchange="e => { if (Enum.TryParse<PDeltaFormulation>(e.Value?.ToString(), out var pf)) UpdateNl(c => c with { PDeltaFormulation = pf }); }">
+                    <option value="@PDeltaFormulation.Consistent">Consistent (P-Δ + P-δ)</option>
+                    <option value="@PDeltaFormulation.StringStiffness">String Stiffness (P-Δ only)</option>
+                </select>
+            </label>
+
+            <label class="ez-field" title="Maximum nonlinear equilibrium iterations per case/combo">
+                <span>Max Iterations</span>
+                <input type="number" min="1" max="500" class="ez-input ez-mono"
+                       value="@State.NonlinearConfig.MaxIterations"
+                       @onchange="e => { if (int.TryParse(e.Value?.ToString(), out int mi)) UpdateNl(c => c with { MaxIterations = Math.Clamp(mi, 1, 500) }); }" />
+            </label>
+
+            <label class="ez-field" title="Relative L2 displacement convergence tolerance">
+                <span>Disp Tol</span>
+                <input type="text" class="ez-input ez-mono"
+                       value="@State.NonlinearConfig.DisplacementTolerance.ToString("G3", CultureInfo.InvariantCulture)"
+                       @onchange="e => { if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double tol) && tol > 0) UpdateNl(c => c with { DisplacementTolerance = tol }); }" />
+            </label>
+
+            <label class="ez-field" title="Relative maximum member axial force convergence tolerance">
+                <span>Axial Tol</span>
+                <input type="text" class="ez-input ez-mono"
+                       value="@State.NonlinearConfig.AxialForceTolerance.ToString("G3", CultureInfo.InvariantCulture)"
+                       @onchange="e => { if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double tol) && tol > 0) UpdateNl(c => c with { AxialForceTolerance = tol }); }" />
+            </label>
+        </div>
+    }
+
+    @if (State.SolverMode == SolverRunMode.ModalOnly || State.AlsoRunModal)
+    {
+        <div class="ez-form-row">
+            <label class="ez-field" title="Number of natural vibration modes to extract">
+                <span>Modal Modes</span>
+                <input type="number" min="1" max="48" class="ez-input ez-mono"
+                       value="@State.ModalConfig.ModeCount"
+                       @onchange="e => { if (int.TryParse(e.Value?.ToString(), out int mc)) State.SetModalConfig(State.ModalConfig with { ModeCount = Math.Clamp(mc, 1, 48) }); }" />
+            </label>
+
+            <label class="ez-field" title="Consistent or lumped element mass matrix discretization">
+                <span>Mass Matrix</span>
+                <select class="ez-select"
+                        value="@State.ModalConfig.MassFormulation"
+                        @onchange="e => { if (Enum.TryParse<MassFormulation>(e.Value?.ToString(), out var mf)) State.SetModalConfig(State.ModalConfig with { MassFormulation = mf }); }">
+                    <option value="@MassFormulation.Consistent">Consistent</option>
+                    <option value="@MassFormulation.Lumped">Lumped Diagonal</option>
+                </select>
+            </label>
+
+            <label class="ez-field" title="Sparse generalized eigensolver algorithm">
+                <span>Eigensolver</span>
+                <select class="ez-select"
+                        value="@State.ModalConfig.SolverMethod"
+                        @onchange="e => { if (Enum.TryParse<EigenSolverMethod>(e.Value?.ToString(), out var sm)) State.SetModalConfig(State.ModalConfig with { SolverMethod = sm }); }">
+                    <option value="@EigenSolverMethod.SubspaceIteration">Bathe-Wilson Subspace Iteration</option>
+                    <option value="@EigenSolverMethod.Lanczos">Shift-Invert Lanczos</option>
+                </select>
+            </label>
+        </div>
+    }
+
+    @if (State.SolverMode == SolverRunMode.BucklingOnly || State.AlsoRunBuckling)
+    {
+        <div class="ez-form-row">
+            <label class="ez-field" title="Reference load case or combination scaling geometric stiffness K_G">
+                <span>Buckling Ref Load</span>
+                <select class="ez-select"
+                        value="@State.BucklingConfig.ReferenceLoadId"
+                        @onchange="e => State.SetBucklingConfig(State.BucklingConfig with { ReferenceLoadId = e.Value?.ToString() ?? string.Empty })">
+                    <option value="">(Auto — First Load Case)</option>
+                    @foreach (string key in State.CurrentModel.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal))
+                    {
+                        <option value="@key">[Case] @key</option>
+                    }
+                    @foreach (string key in State.CurrentModel.LoadCombinations.Keys.OrderBy(k => k, StringComparer.Ordinal))
+                    {
+                        <option value="@key">[Combo] @key</option>
+                    }
+                </select>
+            </label>
+
+            <label class="ez-field" title="Number of critical buckling modes to extract">
+                <span>Buckling Modes</span>
+                <input type="number" min="1" max="24" class="ez-input ez-mono"
+                       value="@State.BucklingConfig.ModeCount"
+                       @onchange="e => { if (int.TryParse(e.Value?.ToString(), out int mc)) State.SetBucklingConfig(State.BucklingConfig with { ModeCount = Math.Clamp(mc, 1, 24) }); }" />
+            </label>
+
+            <label class="ez-field" title="Include negative buckling load factors">
+                <span>Reversed Modes</span>
+                <label style="display:flex; gap:5px; align-items:center; min-height:28px; font-size:12px; color:var(--ez-text-primary);">
+                    <input type="checkbox"
+                           checked="@State.BucklingConfig.IncludeNegativeModes"
+                           @onchange="e => State.SetBucklingConfig(State.BucklingConfig with { IncludeNegativeModes = (bool)(e.Value ?? false) })" />
+                    Include λ &lt; 0
+                </label>
+            </label>
+        </div>
+    }
+
+    @if (State.IsSolving && State.CurrentProgress is { } prog)
+    {
+        <div style="display:flex; flex-direction:column; gap:4px;">
+            <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--ez-text-secondary);">
+                <span>@prog.Stage @(!string.IsNullOrEmpty(prog.CaseId) ? $"[{prog.CaseId}]" : string.Empty)</span>
+                <span class="ez-mono">@($"{prog.PercentComplete:F0}%") — @prog.Message</span>
+            </div>
+            <div style="height:6px; border-radius:4px; background:var(--ez-bg-primary); border:1px solid var(--ez-border); overflow:hidden;">
+                <div style="height:100%; width:@($"{prog.PercentComplete:F1}%"); background:var(--ez-accent); transition:width 0.1s linear;"></div>
+            </div>
+        </div>
+    }
+
+    @if (State.ValidationResult.Issues.Count > 0)
+    {
+        <div class="ez-table-wrap">
+            <table class="ez-table">
+                <thead>
+                    <tr>
+                        <th>Severity</th>
+                        <th>Code</th>
+                        <th>Entity</th>
+                        <th>Diagnostic Message</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (ModelValidationIssue issue in State.ValidationResult.Issues)
+                    {
+                        <tr>
+                            <td>
+                                <span class="ez-badge @(issue.Severity == ValidationSeverity.Error ? "ez-badge-danger" : "ez-badge-warning")">
+                                    @issue.Severity
+                                </span>
+                            </td>
+                            <td class="ez-mono">@issue.Code</td>
+                            <td class="ez-mono">@(issue.EntityId ?? "—")</td>
+                            <td>@issue.Message</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (State.ConvergenceLogs.Count > 0)
+    {
+        <div class="ez-panel-toolbar" style="margin-top:4px;">
+            <span class="ez-panel-hint">
+                <strong>Convergence &amp; Solver Telemetry Log</strong> (@State.ConvergenceLogs.Count entries)
+            </span>
+            @if (State.LastSolveElapsedMs > 0)
+            {
+                <span class="ez-badge ez-badge-accent ez-mono">@($"{State.LastSolveElapsedMs:F1} ms")</span>
+            }
+        </div>
+        <div class="ez-table-wrap">
+            <table class="ez-table">
+                <thead>
+                    <tr>
+                        <th>Case / Stage</th>
+                        <th>Kind</th>
+                        <th>Iter</th>
+                        <th>Rel Disp δU</th>
+                        <th>Rel Axial δN</th>
+                        <th>Flips</th>
+                        <th>Status</th>
+                        <th>Notes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (ConvergenceLogEntry entry in State.ConvergenceLogs)
+                    {
+                        <tr>
+                            <td class="ez-mono">@entry.CaseId</td>
+                            <td>@(entry.IsCombination ? "Combo" : "Primary")</td>
+                            <td class="ez-mono">@entry.Iteration</td>
+                            <td class="ez-mono">@entry.RelativeDisplacementChange.ToString("E2", CultureInfo.InvariantCulture)</td>
+                            <td class="ez-mono">@entry.RelativeAxialForceChange.ToString("E2", CultureInfo.InvariantCulture)</td>
+                            <td class="ez-mono">@entry.ActiveStatusChanges</td>
+                            <td>
+                                <span class="ez-badge @(entry.Converged ? "ez-badge-success" : "ez-badge-warning")">
+                                    @(entry.Converged ? "Converged" : "Iterating")
+                                </span>
+                            </td>
+                            <td>@entry.StatusNote</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private Task RunAsync() => State.RunAnalysisAsync();
+
+    private void OnSolverModeChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<SolverRunMode>(e.Value?.ToString(), out SolverRunMode mode))
+        {
+            State.SetSolverMode(mode);
+        }
+    }
+
+    private void OnAlsoModalChanged(ChangeEventArgs e) =>
+        State.SetAlsoRunModal(e.Value is bool b && b);
+
+    private void OnAlsoBucklingChanged(ChangeEventArgs e) =>
+        State.SetAlsoRunBuckling(e.Value is bool b && b);
+
+    private void UpdateNl(Func<NonlinearAnalysisConfig, NonlinearAnalysisConfig> mutator) =>
+        State.SetNonlinearConfig(mutator(State.NonlinearConfig));
+}

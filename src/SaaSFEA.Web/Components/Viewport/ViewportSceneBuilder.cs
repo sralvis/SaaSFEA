@@ -1,8 +1,10 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using SaaSFEA.Core.Elements;
+using SaaSFEA.Core.Elements.Shells;
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Solvers;
+using SaaSFEA.Core.Solvers.Dynamics;
 using SaaSFEA.Core.Units;
 
 namespace SaaSFEA.Web.Components.Viewport;
@@ -33,7 +35,9 @@ public static class ViewportSceneBuilder
         UnitSystem units,
         LoadCaseResult? activeResult,
         ViewportRenderOptions? options = null,
-        string? activeLoadCaseId = null)
+        string? activeLoadCaseId = null,
+        ModalAnalysisResult? modalResult = null,
+        LinearBucklingResult? bucklingResult = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(units);
@@ -152,6 +156,27 @@ public static class ViewportSceneBuilder
             ? BuildLoadArrows(model, resolvedMembers, diagMeters, activeLoadCaseId)
             : [];
 
+        // Build plate/shell meshes + scalar contours (Von Mises, Mx, My, Mxy, M1, Nxx, Displacement).
+        (string[] shellIds, int[] shellTriCounts, float[] shellTriPos, float[] shellTriValues,
+            float[] shellEdges, ViewportShellContourLegend? shellLegend) = BuildShellGeometryAndContours(
+                model,
+                activeResult,
+                options,
+                effectiveDeformedScale,
+                units);
+
+        // Build animated modal / buckling mode shape base & delta typed arrays.
+        (ViewportModeLegend? modeLegend, float[] modeNodeBase, float[] modeNodeDelta,
+            float[] modeSegBase, float[] modeSegDelta, float[] modeShellBase, float[] modeShellDelta) =
+            BuildModeShapeBuffers(
+                model,
+                nodes,
+                resolvedMembers,
+                diagMeters,
+                options,
+                modalResult,
+                bucklingResult);
+
         return new ViewportScenePayload
         {
             Is2DLocked = dimension == AnalysisDimension.PlaneXY2D,
@@ -161,6 +186,8 @@ public static class ViewportSceneBuilder
             GridSpacingMeters = Math.Max(1e-4, options.GridSpacingMeters),
             ShowExtrudedSections = options.ShowExtrudedSections,
             ShowDeformedShape = hasResults && options.ShowDeformedShape,
+            ShowShellWireframe = options.ShowShellWireframe,
+            ShellContourKind = options.ShellContourKind,
             ShowReactionArrows = hasResults && options.ShowReactionArrows,
             ShowAppliedLoads = options.ShowAppliedLoads,
             ShowLabels = options.ShowLabels,
@@ -195,6 +222,19 @@ public static class ViewportSceneBuilder
             ReactionArrowsBytes = PackFloats(reactionArrows),
             ReactionLabels = reactionLabels,
             LoadArrowsBytes = PackFloats(loadArrows),
+            ShellIds = shellIds,
+            ShellTriCounts = shellTriCounts,
+            ShellTriPositionsBytes = PackFloats(shellTriPos),
+            ShellTriValuesBytes = PackFloats(shellTriValues),
+            ShellEdgesBytes = PackFloats(shellEdges),
+            ShellContourLegend = shellLegend,
+            ModeLegend = modeLegend,
+            ModeNodeBaseBytes = PackFloats(modeNodeBase),
+            ModeNodeDeltaBytes = PackFloats(modeNodeDelta),
+            ModeSegmentBaseBytes = PackFloats(modeSegBase),
+            ModeSegmentDeltaBytes = PackFloats(modeSegDelta),
+            ModeShellBaseBytes = PackFloats(modeShellBase),
+            ModeShellDeltaBytes = PackFloats(modeShellDelta),
         };
     }
 
@@ -974,7 +1014,123 @@ public static class ViewportSceneBuilder
             list.Add((float)(dz * sign * arrowLen));
         }
 
+        // Surface area pressure load arrows drawn at shell element centroids
+        foreach (AreaPressureLoad al in model.AreaPressureLoads.Values)
+        {
+            if (!string.IsNullOrEmpty(activeLoadCaseId) && !string.Equals(al.LoadCaseId, activeLoadCaseId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!model.Shells.TryGetValue(al.ShellId, out ShellElement? shell) || shell.NodeIds.Count < 3)
+            {
+                continue;
+            }
+
+            double cx = 0.0, cy = 0.0, cz = 0.0;
+            int validNodes = 0;
+            var corners = new List<StructuralNode>(4);
+            foreach (string nid in shell.NodeIds)
+            {
+                if (!model.Nodes.TryGetValue(nid, out StructuralNode? sn))
+                {
+                    break;
+                }
+
+                corners.Add(sn);
+                cx += sn.X.Meters;
+                cy += sn.Y.Meters;
+                cz += sn.Z.Meters;
+                validNodes++;
+            }
+
+            if (validNodes != shell.NodeIds.Count || corners.Count < 3)
+            {
+                continue;
+            }
+
+            cx /= validNodes;
+            cy /= validNodes;
+            cz /= validNodes;
+
+            double avgP = al.Distribution == AreaPressureDistribution.NodalVarying && al.NodalPressures is { Count: > 0 }
+                ? al.NodalPressures.Average(p => p.Pascals)
+                : al.Pressure.Pascals;
+            if (Math.Abs(avgP) <= 1e-3 && al.Distribution != AreaPressureDistribution.Hydrostatic)
+            {
+                continue;
+            }
+
+            (double dx, double dy, double dz) = ResolveAreaLoadVector(al.Direction, corners);
+            double sign = Math.Abs(avgP) <= 1e-3 ? 1.0 : Math.Sign(avgP);
+            list.Add((float)cx);
+            list.Add((float)cy);
+            list.Add((float)cz);
+            list.Add((float)(dx * sign * arrowLen * 0.85));
+            list.Add((float)(dy * sign * arrowLen * 0.85));
+            list.Add((float)(dz * sign * arrowLen * 0.85));
+        }
+
         return [.. list];
+    }
+
+    private static (double X, double Y, double Z) ResolveAreaLoadVector(AreaLoadDirection dir, IReadOnlyList<StructuralNode> corners)
+    {
+        if (dir is AreaLoadDirection.GlobalX or AreaLoadDirection.GlobalY or AreaLoadDirection.GlobalZ)
+        {
+            return dir switch
+            {
+                AreaLoadDirection.GlobalX => (1.0, 0.0, 0.0),
+                AreaLoadDirection.GlobalY => (0.0, 1.0, 0.0),
+                _ => (0.0, 0.0, 1.0),
+            };
+        }
+
+        StructuralNode n0 = corners[0];
+        StructuralNode n1 = corners[1];
+        StructuralNode n2 = corners[2];
+        double ux = n1.X.Meters - n0.X.Meters;
+        double uy = n1.Y.Meters - n0.Y.Meters;
+        double uz = n1.Z.Meters - n0.Z.Meters;
+        double vx = n2.X.Meters - n0.X.Meters;
+        double vy = n2.Y.Meters - n0.Y.Meters;
+        double vz = n2.Z.Meters - n0.Z.Meters;
+
+        if (dir == AreaLoadDirection.LocalX)
+        {
+            double len = Math.Sqrt((ux * ux) + (uy * uy) + (uz * uz));
+            return len > 1e-12 ? (ux / len, uy / len, uz / len) : (1.0, 0.0, 0.0);
+        }
+
+        double nx = (uy * vz) - (uz * vy);
+        double ny = (uz * vx) - (ux * vz);
+        double nz = (ux * vy) - (uy * vx);
+        double nLen = Math.Sqrt((nx * nx) + (ny * ny) + (nz * nz));
+        if (nLen <= 1e-12)
+        {
+            return (0.0, 1.0, 0.0);
+        }
+
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+
+        if (dir == AreaLoadDirection.LocalNormal)
+        {
+            return (nx, ny, nz);
+        }
+
+        double uLen = Math.Sqrt((ux * ux) + (uy * uy) + (uz * uz));
+        if (uLen <= 1e-12)
+        {
+            return (0.0, 1.0, 0.0);
+        }
+
+        double ex = ux / uLen, ey = uy / uLen, ez = uz / uLen;
+        double lx = (ny * ez) - (nz * ey);
+        double ly = (nz * ex) - (nx * ez);
+        double lz = (nx * ey) - (ny * ex);
+        return (lx, ly, lz);
     }
 
     private static (double X, double Y, double Z) ResolveLoadDirectionVector(LoadDirection dir, ElementTransformation t) => dir switch
@@ -1040,5 +1196,517 @@ public static class ViewportSceneBuilder
         pos.Add((float)x1); pos.Add((float)y1); pos.Add((float)z1);
         signs.Add(s0);
         signs.Add(s1);
+    }
+
+    private static (
+        string[] ShellIds,
+        int[] ShellTriCounts,
+        float[] TriPositions,
+        float[] TriValues,
+        float[] EdgePositions,
+        ViewportShellContourLegend? Legend) BuildShellGeometryAndContours(
+            StructuralModel model,
+            LoadCaseResult? activeResult,
+            ViewportRenderOptions options,
+            double effectiveDeformedScale,
+            UnitSystem units)
+    {
+        if (model.Shells.Count == 0)
+        {
+            return ([], [], [], [], [], null);
+        }
+
+        bool hasResults = activeResult is { IsSuccess: true };
+        bool displaceShell = hasResults && options.ShowDeformedShape && effectiveDeformedScale > 0.0;
+        ViewportShellContourKind contourKind = hasResults ? options.ShellContourKind : ViewportShellContourKind.None;
+
+        var validShells = new List<(ShellElement Shell, StructuralNode[] Corners)>(model.Shells.Count);
+        foreach (ShellElement shell in model.Shells.Values.OrderBy(s => s.Id, StringComparer.Ordinal))
+        {
+            if (shell.NodeIds.Count < 3)
+            {
+                continue;
+            }
+
+            var corners = new StructuralNode[shell.NodeIds.Count];
+            bool allPresent = true;
+            for (int i = 0; i < shell.NodeIds.Count; i++)
+            {
+                if (!model.Nodes.TryGetValue(shell.NodeIds[i], out StructuralNode? sn))
+                {
+                    allPresent = false;
+                    break;
+                }
+
+                corners[i] = sn;
+            }
+
+            if (allPresent)
+            {
+                validShells.Add((shell, corners));
+            }
+        }
+
+        if (validShells.Count == 0)
+        {
+            return ([], [], [], [], [], null);
+        }
+
+        string[] shellIds = new string[validShells.Count];
+        int[] triCounts = new int[validShells.Count];
+        var triPos = new List<float>(validShells.Count * 18);
+        var rawScalars = new List<double>(validShells.Count * 6);
+        var edgePos = new List<float>(validShells.Count * 24);
+
+        double minSi = 0.0;
+        double maxSi = 0.0;
+        double maxAbsSi = 0.0;
+        string peakShellId = string.Empty;
+        bool hasAnyScalar = false;
+
+        for (int sIdx = 0; sIdx < validShells.Count; sIdx++)
+        {
+            (ShellElement shell, StructuralNode[] corners) = validShells[sIdx];
+            shellIds[sIdx] = shell.Id;
+            int nCorners = corners.Length;
+            int nTris = nCorners == 3 ? 1 : 2;
+            triCounts[sIdx] = nTris;
+
+            double[] cx = new double[nCorners];
+            double[] cy = new double[nCorners];
+            double[] cz = new double[nCorners];
+            double[] cornerScalar = new double[nCorners];
+            bool cornerHasScalar = false;
+
+            ShellElementResult? shellRes = null;
+            if (hasResults && activeResult is not null)
+            {
+                activeResult.ShellResults.TryGetValue(shell.Id, out shellRes);
+            }
+
+            for (int c = 0; c < nCorners; c++)
+            {
+                StructuralNode node = corners[c];
+                double px = node.X.Meters;
+                double py = node.Y.Meters;
+                double pz = node.Z.Meters;
+
+                NodalDisplacement? nd = null;
+                if (hasResults && activeResult is not null)
+                {
+                    activeResult.Displacements.TryGetValue(node.Id, out nd);
+                }
+
+                if (displaceShell && nd is not null)
+                {
+                    px += nd.Dx.Meters * effectiveDeformedScale;
+                    py += nd.Dy.Meters * effectiveDeformedScale;
+                    pz += nd.Dz.Meters * effectiveDeformedScale;
+                }
+
+                cx[c] = px;
+                cy[c] = py;
+                cz[c] = pz;
+
+                if (contourKind != ViewportShellContourKind.None)
+                {
+                    if (TryExtractShellScalarSi(contourKind, nd, shellRes, node.Id, out double scalar))
+                    {
+                        cornerScalar[c] = scalar;
+                        cornerHasScalar = true;
+                        if (!hasAnyScalar)
+                        {
+                            minSi = scalar;
+                            maxSi = scalar;
+                            hasAnyScalar = true;
+                        }
+                        else
+                        {
+                            if (scalar < minSi) minSi = scalar;
+                            if (scalar > maxSi) maxSi = scalar;
+                        }
+
+                        if (Math.Abs(scalar) >= maxAbsSi)
+                        {
+                            maxAbsSi = Math.Abs(scalar);
+                            peakShellId = shell.Id;
+                        }
+                    }
+                    else
+                    {
+                        cornerScalar[c] = double.NaN;
+                    }
+                }
+                else
+                {
+                    cornerScalar[c] = double.NaN;
+                }
+            }
+
+            if (nCorners == 3)
+            {
+                EmitTriangleVertices(triPos, rawScalars, cx, cy, cz, cornerScalar, cornerHasScalar, 0, 1, 2);
+            }
+            else
+            {
+                EmitTriangleVertices(triPos, rawScalars, cx, cy, cz, cornerScalar, cornerHasScalar, 0, 1, 2);
+                EmitTriangleVertices(triPos, rawScalars, cx, cy, cz, cornerScalar, cornerHasScalar, 0, 2, 3);
+            }
+
+            for (int c = 0; c < nCorners; c++)
+            {
+                int next = (c + 1) % nCorners;
+                edgePos.Add((float)cx[c]);
+                edgePos.Add((float)cy[c]);
+                edgePos.Add((float)cz[c]);
+                edgePos.Add((float)cx[next]);
+                edgePos.Add((float)cy[next]);
+                edgePos.Add((float)cz[next]);
+            }
+        }
+
+        float[] normalizedValues = new float[rawScalars.Count];
+        ViewportShellContourLegend? legend = null;
+
+        if (contourKind != ViewportShellContourKind.None && hasAnyScalar)
+        {
+            double span = maxSi - minSi;
+            for (int i = 0; i < rawScalars.Count; i++)
+            {
+                double v = rawScalars[i];
+                if (!double.IsFinite(v))
+                {
+                    normalizedValues[i] = -1.0f;
+                }
+                else if (span <= MinSignalTolerance)
+                {
+                    normalizedValues[i] = v == 0.0 ? 0.0f : 0.5f;
+                }
+                else
+                {
+                    normalizedValues[i] = (float)Math.Clamp((v - minSi) / span, 0.0, 1.0);
+                }
+            }
+
+            (double dispScale, string sym, string title) = ResolveShellContourUnit(contourKind, units);
+            legend = new ViewportShellContourLegend(
+                contourKind,
+                title,
+                sym,
+                minSi * dispScale,
+                maxSi * dispScale,
+                maxAbsSi * dispScale,
+                peakShellId);
+        }
+        else
+        {
+            Array.Fill(normalizedValues, -1.0f);
+        }
+
+        return (shellIds, triCounts, [.. triPos], normalizedValues, [.. edgePos], legend);
+    }
+
+    private static void EmitTriangleVertices(
+        List<float> triPos,
+        List<double> rawScalars,
+        double[] cx,
+        double[] cy,
+        double[] cz,
+        double[] cornerScalar,
+        bool cornerHasScalar,
+        int i0,
+        int i1,
+        int i2)
+    {
+        int[] indices = [i0, i1, i2];
+        for (int k = 0; k < 3; k++)
+        {
+            int idx = indices[k];
+            triPos.Add((float)cx[idx]);
+            triPos.Add((float)cy[idx]);
+            triPos.Add((float)cz[idx]);
+            rawScalars.Add(cornerHasScalar ? cornerScalar[idx] : double.NaN);
+        }
+    }
+
+    private static bool TryExtractShellScalarSi(
+        ViewportShellContourKind kind,
+        NodalDisplacement? displacement,
+        ShellElementResult? shellResult,
+        string nodeId,
+        out double valueSi)
+    {
+        if (kind == ViewportShellContourKind.Displacement)
+        {
+            if (displacement is null)
+            {
+                valueSi = 0.0;
+                return false;
+            }
+
+            valueSi = Math.Sqrt(
+                (displacement.Dx.Meters * displacement.Dx.Meters) +
+                (displacement.Dy.Meters * displacement.Dy.Meters) +
+                (displacement.Dz.Meters * displacement.Dz.Meters));
+            return true;
+        }
+
+        if (shellResult is null)
+        {
+            valueSi = 0.0;
+            return false;
+        }
+
+        ShellStressPoint pt = shellResult.NodalPoints.TryGetValue(nodeId, out ShellStressPoint? cornerPt)
+            ? cornerPt
+            : shellResult.Centroid;
+
+        valueSi = kind switch
+        {
+            ViewportShellContourKind.VonMisesMax => pt.MaxVonMises.Pascals,
+            ViewportShellContourKind.VonMisesTop => pt.VonMisesTop.Pascals,
+            ViewportShellContourKind.VonMisesBottom => pt.VonMisesBottom.Pascals,
+            ViewportShellContourKind.MomentMx => pt.MomentMx,
+            ViewportShellContourKind.MomentMy => pt.MomentMy,
+            ViewportShellContourKind.MomentMxy => pt.MomentMxy,
+            ViewportShellContourKind.PrincipalMoment1 => pt.PrincipalMoment1,
+            ViewportShellContourKind.MembraneNxx => pt.MembraneNxx,
+            _ => 0.0,
+        };
+        return true;
+    }
+
+    private static (double Scale, string Symbol, string Title) ResolveShellContourUnit(
+        ViewportShellContourKind kind,
+        UnitSystem units) => kind switch
+    {
+        ViewportShellContourKind.Displacement => (units.ToDisplay(Length.FromMeters(1.0)), units.LengthSymbol, "Deflection |δ|"),
+        ViewportShellContourKind.VonMisesMax => (units.ToDisplay(Stress.FromPascals(1.0)), units.StressSymbol, "Max Von Mises σ_VM"),
+        ViewportShellContourKind.VonMisesTop => (units.ToDisplay(Stress.FromPascals(1.0)), units.StressSymbol, "Top Surface σ_VM"),
+        ViewportShellContourKind.VonMisesBottom => (units.ToDisplay(Stress.FromPascals(1.0)), units.StressSymbol, "Bottom Surface σ_VM"),
+        ViewportShellContourKind.MomentMx => (units.ToDisplay(Moment.FromNewtonMeters(1.0)) / units.ToDisplay(Length.FromMeters(1.0)), $"{units.MomentSymbol}/{units.LengthSymbol}", "Bending Moment Mx"),
+        ViewportShellContourKind.MomentMy => (units.ToDisplay(Moment.FromNewtonMeters(1.0)) / units.ToDisplay(Length.FromMeters(1.0)), $"{units.MomentSymbol}/{units.LengthSymbol}", "Bending Moment My"),
+        ViewportShellContourKind.MomentMxy => (units.ToDisplay(Moment.FromNewtonMeters(1.0)) / units.ToDisplay(Length.FromMeters(1.0)), $"{units.MomentSymbol}/{units.LengthSymbol}", "Twisting Moment Mxy"),
+        ViewportShellContourKind.PrincipalMoment1 => (units.ToDisplay(Moment.FromNewtonMeters(1.0)) / units.ToDisplay(Length.FromMeters(1.0)), $"{units.MomentSymbol}/{units.LengthSymbol}", "Principal Moment M1"),
+        ViewportShellContourKind.MembraneNxx => (units.ToDisplay(DistributedLoad.FromNewtonsPerMeter(1.0)), units.DistributedLoadSymbol, "Membrane Force Nxx"),
+        _ => (1.0, string.Empty, "Contour"),
+    };
+
+    private static (
+        ViewportModeLegend? Legend,
+        float[] NodeBase,
+        float[] NodeDelta,
+        float[] SegBase,
+        float[] SegDelta,
+        float[] ShellBase,
+        float[] ShellDelta) BuildModeShapeBuffers(
+            StructuralModel model,
+            IReadOnlyList<StructuralNode> nodes,
+            IReadOnlyList<ResolvedMemberGeometry> members,
+            double diagMeters,
+            ViewportRenderOptions options,
+            ModalAnalysisResult? modalResult,
+            LinearBucklingResult? bucklingResult)
+    {
+        if (options.ActiveModeSource == ViewportModeSource.None)
+        {
+            return (null, [], [], [], [], [], []);
+        }
+
+        IReadOnlyDictionary<string, NodalDisplacement>? modeShape = null;
+        ViewportModeLegend? legend = null;
+
+        if (options.ActiveModeSource == ViewportModeSource.Modal && modalResult is { IsSuccess: true, Modes.Count: > 0 })
+        {
+            ModalModeResult? m = modalResult.Modes.FirstOrDefault(x => x.ModeNumber == options.SelectedModeNumber)
+                ?? modalResult.Modes[0];
+            modeShape = m.ModeShape;
+            legend = new ViewportModeLegend(
+                ViewportModeSource.Modal,
+                m.ModeNumber,
+                m.FrequencyHz,
+                m.PeriodSeconds,
+                BucklingLoadFactor: null,
+                $"Mode {m.ModeNumber}: {m.FrequencyHz:F3} Hz (T = {m.PeriodSeconds:F3} s)");
+        }
+        else if (options.ActiveModeSource == ViewportModeSource.Buckling && bucklingResult is { IsSuccess: true, Modes.Count: > 0 })
+        {
+            BucklingModeResult? b = bucklingResult.Modes.FirstOrDefault(x => x.ModeNumber == options.SelectedModeNumber)
+                ?? bucklingResult.Modes[0];
+            modeShape = b.ModeShape;
+            legend = new ViewportModeLegend(
+                ViewportModeSource.Buckling,
+                b.ModeNumber,
+                FrequencyHz: null,
+                PeriodSeconds: null,
+                BucklingLoadFactor: b.LoadFactor,
+                $"Buckling Mode {b.ModeNumber}: λ_cr = {b.LoadFactor:F3}");
+        }
+
+        if (modeShape is null || legend is null)
+        {
+            return (null, [], [], [], [], [], []);
+        }
+
+        double maxTrans = 0.0;
+        foreach (NodalDisplacement d in modeShape.Values)
+        {
+            double mag = Math.Sqrt(
+                (d.Dx.Meters * d.Dx.Meters) +
+                (d.Dy.Meters * d.Dy.Meters) +
+                (d.Dz.Meters * d.Dz.Meters));
+            if (mag > maxTrans)
+            {
+                maxTrans = mag;
+            }
+        }
+
+        double ampMult = Math.Clamp(double.IsFinite(options.ModeAmplitudeMultiplier) ? options.ModeAmplitudeMultiplier : 1.0, 0.1, 10.0);
+        double scale = maxTrans > MinSignalTolerance
+            ? Math.Clamp(diagMeters * 0.09, 0.15, 2.2) * ampMult / maxTrans
+            : 1.0;
+
+        float[] nodeBase = new float[nodes.Count * 3];
+        float[] nodeDelta = new float[nodes.Count * 3];
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            StructuralNode n = nodes[i];
+            int o = i * 3;
+            nodeBase[o] = (float)n.X.Meters;
+            nodeBase[o + 1] = (float)n.Y.Meters;
+            nodeBase[o + 2] = (float)n.Z.Meters;
+            if (modeShape.TryGetValue(n.Id, out NodalDisplacement? d))
+            {
+                nodeDelta[o] = (float)(d.Dx.Meters * scale);
+                nodeDelta[o + 1] = (float)(d.Dy.Meters * scale);
+                nodeDelta[o + 2] = (float)(d.Dz.Meters * scale);
+            }
+        }
+
+        // Smooth Hermite 8-segment discretization per frame member so bending vibration shapes curve smoothly
+        const int segsPerMember = 8;
+        var segBase = new List<float>(members.Count * segsPerMember * 6);
+        var segDelta = new List<float>(members.Count * segsPerMember * 6);
+
+        foreach (ResolvedMemberGeometry rm in members)
+        {
+            modeShape.TryGetValue(rm.StartNode.Id, out NodalDisplacement? d1);
+            modeShape.TryGetValue(rm.EndNode.Id, out NodalDisplacement? d2);
+
+            (double uI, double vI, double wI) = d1 is not null
+                ? rm.Transform.GlobalToLocalVector(d1.Dx.Meters, d1.Dy.Meters, d1.Dz.Meters)
+                : (0.0, 0.0, 0.0);
+            (double _, double ryI, double rzI) = d1 is not null && rm.Member.MemberType != FrameMemberType.Truss
+                ? rm.Transform.GlobalToLocalVector(d1.Rx.Radians, d1.Ry.Radians, d1.Rz.Radians)
+                : (0.0, 0.0, 0.0);
+
+            (double uJ, double vJ, double wJ) = d2 is not null
+                ? rm.Transform.GlobalToLocalVector(d2.Dx.Meters, d2.Dy.Meters, d2.Dz.Meters)
+                : (0.0, 0.0, 0.0);
+            (double _, double ryJ, double rzJ) = d2 is not null && rm.Member.MemberType != FrameMemberType.Truss
+                ? rm.Transform.GlobalToLocalVector(d2.Rx.Radians, d2.Ry.Radians, d2.Rz.Radians)
+                : (0.0, 0.0, 0.0);
+
+            double L = rm.Transform.LengthMeters;
+            double pbx = 0, pby = 0, pbz = 0, pdx = 0, pdy = 0, pdz = 0;
+
+            for (int k = 0; k <= segsPerMember; k++)
+            {
+                double xi = k / (double)segsPerMember;
+                double xi2 = xi * xi;
+                double xi3 = xi2 * xi;
+
+                double h1 = 1.0 - (3.0 * xi2) + (2.0 * xi3);
+                double h2 = xi - (2.0 * xi2) + xi3;
+                double h3 = (3.0 * xi2) - (2.0 * xi3);
+                double h4 = -xi2 + xi3;
+
+                double lu = (1.0 - xi) * uI + (xi * uJ);
+                double lv = (h1 * vI) + (h2 * L * rzI) + (h3 * vJ) + (h4 * L * rzJ);
+                double lw = (h1 * wI) + (h2 * L * (-ryI)) + (h3 * wJ) + (h4 * L * (-ryJ));
+
+                (double gx, double gy, double gz) = rm.Transform.LocalToGlobalVector(lu * scale, lv * scale, lw * scale);
+
+                double xDist = xi * L;
+                double bx = rm.StartNode.X.Meters + (xDist * rm.Transform.ExX);
+                double by = rm.StartNode.Y.Meters + (xDist * rm.Transform.ExY);
+                double bz = rm.StartNode.Z.Meters + (xDist * rm.Transform.ExZ);
+
+                if (k > 0)
+                {
+                    segBase.Add((float)pbx); segBase.Add((float)pby); segBase.Add((float)pbz);
+                    segBase.Add((float)bx); segBase.Add((float)by); segBase.Add((float)bz);
+                    segDelta.Add((float)pdx); segDelta.Add((float)pdy); segDelta.Add((float)pdz);
+                    segDelta.Add((float)gx); segDelta.Add((float)gy); segDelta.Add((float)gz);
+                }
+
+                pbx = bx; pby = by; pbz = bz;
+                pdx = gx; pdy = gy; pdz = gz;
+            }
+        }
+
+        // Shell mode triangles
+        var shBase = new List<float>(model.Shells.Count * 18);
+        var shDelta = new List<float>(model.Shells.Count * 18);
+
+        foreach (ShellElement shell in model.Shells.Values.OrderBy(s => s.Id, StringComparer.Ordinal))
+        {
+            if (shell.NodeIds.Count < 3)
+            {
+                continue;
+            }
+
+            var corners = new StructuralNode[shell.NodeIds.Count];
+            bool allPresent = true;
+            for (int i = 0; i < shell.NodeIds.Count; i++)
+            {
+                if (!model.Nodes.TryGetValue(shell.NodeIds[i], out StructuralNode? sn))
+                {
+                    allPresent = false;
+                    break;
+                }
+
+                corners[i] = sn;
+            }
+
+            if (!allPresent)
+            {
+                continue;
+            }
+
+            void EmitTri(int a, int b, int c)
+            {
+                int[] cornerIdx = [a, b, c];
+                for (int t = 0; t < 3; t++)
+                {
+                    StructuralNode n = corners[cornerIdx[t]];
+                    shBase.Add((float)n.X.Meters);
+                    shBase.Add((float)n.Y.Meters);
+                    shBase.Add((float)n.Z.Meters);
+                    if (modeShape.TryGetValue(n.Id, out NodalDisplacement? d))
+                    {
+                        shDelta.Add((float)(d.Dx.Meters * scale));
+                        shDelta.Add((float)(d.Dy.Meters * scale));
+                        shDelta.Add((float)(d.Dz.Meters * scale));
+                    }
+                    else
+                    {
+                        shDelta.Add(0f); shDelta.Add(0f); shDelta.Add(0f);
+                    }
+                }
+            }
+
+            if (corners.Length == 3)
+            {
+                EmitTri(0, 1, 2);
+            }
+            else
+            {
+                EmitTri(0, 1, 2);
+                EmitTri(0, 2, 3);
+            }
+        }
+
+        return (legend, nodeBase, nodeDelta, [.. segBase], [.. segDelta], [.. shBase], [.. shDelta]);
     }
 }

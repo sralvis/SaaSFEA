@@ -1,0 +1,62 @@
+@using System.Globalization
+@using SaaSFEA.Core.Solvers.Dynamics
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="BucklingModeResult"
+                 Title="Linear Elastic Buckling Modes"
+                 Description="Critical buckling load multipliers λ_cr such that P_cr = λ_cr * P_ref. Click a row to preview its buckling shape."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="m => m.ModeNumber.ToString(CultureInfo.InvariantCulture)"
+                 Units="State.ActiveUnits"
+                 IsReadOnly="true"
+                 AllowAddRow="false"
+                 AllowDeleteRow="false"
+                 AllowFillDown="false"
+                 SelectedRowKey="@SelectedKey"
+                 EmptyMessage="No buckling modes extracted yet. Enable buckling in Step 8 (Analyze) and run."
+                 OnRowActivated="SelectMode">
+    <ToolbarPrefix>
+        @if (Result is not null && !string.IsNullOrEmpty(Result.ReferenceLoadId))
+        {
+            <span class="ez-badge ez-badge-accent ez-mono" title="Reference load case/combo used to form K_G">
+                Ref Load: @Result.ReferenceLoadId
+            </span>
+        }
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    /// <summary>Gets or sets the solved linear buckling analysis result.</summary>
+    [Parameter] public LinearBucklingResult? Result { get; set; }
+
+    private IReadOnlyList<BucklingModeResult> Rows => Result?.Modes ?? [];
+
+    private string? SelectedKey => State.ActiveModeSource == ViewportModeSource.Buckling
+        ? State.SelectedModeNumber.ToString(CultureInfo.InvariantCulture)
+        : null;
+
+    private IReadOnlyList<SpreadsheetColumn<BucklingModeResult>> Columns =>
+    [
+        new SpreadsheetColumn<BucklingModeResult>
+        {
+            Key = "ModeNumber", Header = "Mode", Tooltip = "1-based buckling mode index",
+            Kind = SpreadsheetCellKind.Integer, IsReadOnly = true, WidthCss = "68px", GetInt = m => m.ModeNumber,
+        },
+        new SpreadsheetColumn<BucklingModeResult>
+        {
+            Key = "LoadFactor", Header = "Critical Factor λ_cr", Tooltip = "Multiplier applied to reference load producing elastic buckling",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, IsReadOnly = true, DecimalPlaces = 4, WidthCss = "150px",
+            GetSiDouble = m => m.LoadFactor,
+        },
+        new SpreadsheetColumn<BucklingModeResult>
+        {
+            Key = "Residual", Header = "Residual", Tooltip = "Relative eigenpair residual norm",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "120px",
+            GetText = m => m.ResidualNorm.ToString("E2", CultureInfo.InvariantCulture),
+        },
+    ];
+
+    private void SelectMode(BucklingModeResult mode) =>
+        State.SelectModeShape(ViewportModeSource.Buckling, mode.ModeNumber);
+}

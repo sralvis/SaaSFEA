@@ -1,0 +1,138 @@
+@using SaaSFEA.Core.Elements.Shells
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="ShellStressSummaryRow"
+                 Title="Shell Stresses &amp; Plate Moments"
+                 Description="Centroid and peak Von Mises equivalent stresses plus bending/twisting moments per unit width (Mx, My, Mxy, M1) and membrane/shear resultants."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="r => r.ShellId"
+                 Units="State.ActiveUnits"
+                 IsReadOnly="true"
+                 AllowAddRow="false"
+                 AllowDeleteRow="false"
+                 AllowFillDown="false"
+                 SelectedRowKey="@State.SelectedShellId"
+                 EmptyMessage="No plate/shell stress results in the active load case. Add plate/shell elements and run analysis."
+                 OnRowActivated="r => State.SelectShell(r.ShellId)">
+    <ToolbarPrefix>
+        @if (Rows.Count > 0)
+        {
+            <span class="ez-badge ez-badge-accent ez-mono" title="Maximum Von Mises stress across all shell surfaces">
+                Peak σ_VM: @State.ActiveUnits.Format(Stress.FromPascals(Rows.Max(r => r.MaxVonMisesPa)), 2)
+            </span>
+        }
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    /// <summary>Gets or sets the solved load case or combination result containing shell stress recovery data.</summary>
+    [Parameter, EditorRequired] public LoadCaseResult Result { get; set; } = default!;
+
+    /// <summary>Row view projecting recovered shell resultants for display.</summary>
+    public sealed record ShellStressSummaryRow(
+        string ShellId,
+        ShellElementType ElementType,
+        double ThicknessMeters,
+        double MaxVonMisesPa,
+        double TopVonMisesPa,
+        double BottomVonMisesPa,
+        double CentroidMxNmPerM,
+        double CentroidMyNmPerM,
+        double CentroidMxyNmPerM,
+        double PrincipalMoment1NmPerM,
+        double CentroidNxxNPerM,
+        double CentroidVxzNPerM);
+
+    private IReadOnlyList<ShellStressSummaryRow> Rows =>
+        Result.ShellResults.Values
+            .OrderBy(s => s.ShellId, StringComparer.Ordinal)
+            .Select(s => new ShellStressSummaryRow(
+                s.ShellId,
+                s.ElementType,
+                s.Thickness.Meters,
+                s.MaxVonMises.Pascals,
+                s.Centroid.VonMisesTop.Pascals,
+                s.Centroid.VonMisesBottom.Pascals,
+                s.Centroid.MomentMx,
+                s.Centroid.MomentMy,
+                s.Centroid.MomentMxy,
+                s.Centroid.PrincipalMoment1,
+                s.Centroid.MembraneNxx,
+                s.Centroid.ShearVxz))
+            .ToList();
+
+    private IReadOnlyList<SpreadsheetColumn<ShellStressSummaryRow>> Columns =>
+    [
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "ShellId", Header = "Shell", Tooltip = "Shell element identifier",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "82px", GetText = r => r.ShellId,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "Type", Header = "Type", Tooltip = "Shell finite element formulation",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "112px", GetText = r => r.ElementType.ToString(),
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "Thickness", Header = "Thickness", Tooltip = "Plate thickness",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Length, IsReadOnly = true, DecimalPlaces = 3, WidthCss = "90px",
+            GetSiDouble = r => r.ThicknessMeters,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "MaxVonMises", Header = "Max Von Mises", Tooltip = "Peak Von Mises equivalent stress across top/mid/bottom and corners",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Stress, IsReadOnly = true, DecimalPlaces = 2, WidthCss = "122px",
+            GetSiDouble = r => r.MaxVonMisesPa,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "TopVm", Header = "Top σ_VM", Tooltip = "Centroid top surface Von Mises stress",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Stress, IsReadOnly = true, DecimalPlaces = 2, WidthCss = "110px",
+            GetSiDouble = r => r.TopVonMisesPa,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+            {
+            Key = "BotVm", Header = "Bot σ_VM", Tooltip = "Centroid bottom surface Von Mises stress",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.Stress, IsReadOnly = true, DecimalPlaces = 2, WidthCss = "110px",
+            GetSiDouble = r => r.BottomVonMisesPa,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "Mx", Header = "Moment Mx", Tooltip = "Local bending moment per unit width Mx at centroid",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.MomentPerLength, IsReadOnly = true, DecimalPlaces = 3, WidthCss = "116px",
+            GetSiDouble = r => r.CentroidMxNmPerM,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "My", Header = "Moment My", Tooltip = "Local bending moment per unit width My at centroid",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.MomentPerLength, IsReadOnly = true, DecimalPlaces = 3, WidthCss = "116px",
+            GetSiDouble = r => r.CentroidMyNmPerM,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "Mxy", Header = "Twist Mxy", Tooltip = "Local twisting moment per unit width Mxy at centroid",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.MomentPerLength, IsReadOnly = true, DecimalPlaces = 3, WidthCss = "112px",
+            GetSiDouble = r => r.CentroidMxyNmPerM,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "M1", Header = "Principal M1", Tooltip = "Major principal bending moment per unit width",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.MomentPerLength, IsReadOnly = true, DecimalPlaces = 3, WidthCss = "116px",
+            GetSiDouble = r => r.PrincipalMoment1NmPerM,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "Nxx", Header = "Membrane Nxx", Tooltip = "In-plane axial membrane force per unit width",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.DistributedLoad, IsReadOnly = true, DecimalPlaces = 2, WidthCss = "118px",
+            GetSiDouble = r => r.CentroidNxxNPerM,
+        },
+        new SpreadsheetColumn<ShellStressSummaryRow>
+        {
+            Key = "Vxz", Header = "Shear Vxz", Tooltip = "Transverse shear force per unit width",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.DistributedLoad, IsReadOnly = true, DecimalPlaces = 2, WidthCss = "110px",
+            GetSiDouble = r => r.CentroidVxzNPerM,
+        },
+    ];
+}

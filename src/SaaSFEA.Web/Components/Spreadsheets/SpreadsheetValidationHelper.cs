@@ -278,6 +278,99 @@ public static class SpreadsheetValidationHelper
         return map;
     }
 
+    /// <summary>Gets cell validations for the Plate / Shell Elements spreadsheet.</summary>
+    public static Dictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> ForShells(
+        ModelValidationResult validation)
+    {
+        ArgumentNullException.ThrowIfNull(validation);
+        var map = new Dictionary<(string, string), SpreadsheetCellValidation>();
+
+        foreach (ModelValidationIssue issue in validation.Issues)
+        {
+            if (string.IsNullOrEmpty(issue.EntityId))
+            {
+                continue;
+            }
+
+            var cellVal = new SpreadsheetCellValidation(ToSeverity(issue.Severity), issue.Message);
+            switch (issue.Code)
+            {
+                case "SHELL_MISSING_MATERIAL":
+                    map[(issue.EntityId, "MaterialId")] = cellVal;
+                    break;
+                case "SHELL_MISSING_NODE":
+                case "SHELL_DEGENERATE_GEOMETRY":
+                case "SHELL_NONCONVEX_OR_INVERTED":
+                    map[(issue.EntityId, "Nodes")] = cellVal;
+                    break;
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>Gets cell validations for the Rigid Diaphragms spreadsheet.</summary>
+    public static Dictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> ForRigidDiaphragms(
+        ModelValidationResult validation)
+    {
+        ArgumentNullException.ThrowIfNull(validation);
+        var map = new Dictionary<(string, string), SpreadsheetCellValidation>();
+
+        foreach (ModelValidationIssue issue in validation.Issues)
+        {
+            if (string.IsNullOrEmpty(issue.EntityId))
+            {
+                continue;
+            }
+
+            var cellVal = new SpreadsheetCellValidation(ToSeverity(issue.Severity), issue.Message);
+            switch (issue.Code)
+            {
+                case "DIAPHRAGM_MISSING_MASTER_NODE":
+                    map[(issue.EntityId, "MasterNodeId")] = cellVal;
+                    break;
+                case "DIAPHRAGM_MISSING_SLAVE_NODE":
+                case "DIAPHRAGM_DUPLICATE_SLAVE_NODE":
+                    map[(issue.EntityId, "SlaveNodes")] = cellVal;
+                    break;
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>Gets cell validations for the Area / Surface Pressure Loads spreadsheet.</summary>
+    public static Dictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> ForAreaPressureLoads(
+        ModelValidationResult validation)
+    {
+        ArgumentNullException.ThrowIfNull(validation);
+        var map = new Dictionary<(string, string), SpreadsheetCellValidation>();
+
+        foreach (ModelValidationIssue issue in validation.Issues)
+        {
+            if (string.IsNullOrEmpty(issue.EntityId))
+            {
+                continue;
+            }
+
+            var cellVal = new SpreadsheetCellValidation(ToSeverity(issue.Severity), issue.Message);
+            switch (issue.Code)
+            {
+                case "AREA_LOAD_MISSING_CASE":
+                    map[(issue.EntityId, "LoadCaseId")] = cellVal;
+                    break;
+                case "AREA_LOAD_MISSING_SHELL":
+                    map[(issue.EntityId, "ShellId")] = cellVal;
+                    break;
+                case "AREA_LOAD_NODAL_COUNT_MISMATCH":
+                    map[(issue.EntityId, "Distribution")] = cellVal;
+                    break;
+            }
+        }
+
+        return map;
+    }
+
     private static SpreadsheetValidationSeverity ToSeverity(ValidationSeverity severity) => severity switch
     {
         ValidationSeverity.Error => SpreadsheetValidationSeverity.Error,

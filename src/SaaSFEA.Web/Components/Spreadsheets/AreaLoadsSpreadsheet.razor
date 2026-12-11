@@ -1,0 +1,194 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="AreaPressureLoad"
+                 Title="Area / Surface Pressure Loads"
+                 Description="Uniform, hydrostatic fluid, or nodal-varying surface pressures applied to plate/shell elements."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="l => l.Id"
+                 Units="State.ActiveUnits"
+                 Validations="Validations"
+                 AddRowLabel="+ Add Area Load"
+                 EmptyMessage="No area pressure loads defined yet. Click + Add Area Load or generate a Plate Slab template."
+                 OnRowActivated="l => State.SelectShell(l.ShellId)"
+                 OnAddRowRequested="AddAreaLoad"
+                 OnDeleteRowsRequested="DeleteAreaLoads"
+                 OnApplyBatchAsync="ApplyBatchAsync" />
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> DirectionOptions =
+        Enum.GetValues<AreaLoadDirection>()
+            .Select(d => new SpreadsheetSelectOption(d.ToString(), d.ToString()))
+            .ToList();
+
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> DistributionOptions =
+        Enum.GetValues<AreaPressureDistribution>()
+            .Select(d => new SpreadsheetSelectOption(d.ToString(), d.ToString()))
+            .ToList();
+
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> AxisOptions =
+        Enum.GetValues<HydrostaticAxis>()
+            .Select(a => new SpreadsheetSelectOption(a.ToString(), a.ToString()))
+            .ToList();
+
+    private IReadOnlyList<AreaPressureLoad> Rows =>
+        State.CurrentModel.AreaPressureLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> Validations =>
+        SpreadsheetValidationHelper.ForAreaPressureLoads(State.ValidationResult);
+
+    private IReadOnlyList<SpreadsheetColumn<AreaPressureLoad>> Columns =>
+    [
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "Id",
+            Header = "Load ID",
+            Tooltip = "Unique area load record identifier",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "88px",
+            GetText = l => l.Id,
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "LoadCaseId",
+            Header = "Load Case",
+            Tooltip = "Target primary Load Case ID",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetCaseOptions,
+            WidthCss = "94px",
+            GetText = l => l.LoadCaseId,
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "ShellId",
+            Header = "Shell",
+            Tooltip = "Target Plate / Shell Element ID",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetShellOptions,
+            WidthCss = "84px",
+            GetText = l => l.ShellId,
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "Direction",
+            Header = "Direction",
+            Tooltip = "Pressure vector orientation (GlobalY downward gravity is negative; LocalNormal is +local Z)",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = DirectionOptions,
+            WidthCss = "112px",
+            GetText = l => l.Direction.ToString(),
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "Distribution",
+            Header = "Pattern",
+            Tooltip = "Spatial variation (Uniform, Hydrostatic, or NodalVarying)",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = DistributionOptions,
+            WidthCss = "108px",
+            GetText = l => l.Distribution.ToString(),
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "Pressure",
+            Header = "Pressure",
+            Tooltip = "Uniform surface pressure (or reference pressure for hydrostatic loads)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.SurfacePressure,
+            DecimalPlaces = 2,
+            WidthCss = "106px",
+            GetSiDouble = l => l.Pressure.Pascals,
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "ReferenceElevation",
+            Header = "Ref Elev",
+            Tooltip = "Hydrostatic surface datum coordinate along Elevation Axis",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 2,
+            WidthCss = "92px",
+            GetSiDouble = l => l.ReferenceElevation.Meters,
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "PressureGradient",
+            Header = "Hydro Grad (N/m3)",
+            Tooltip = "Fluid unit weight gamma = rho*g (N/m³) for hydrostatic pressure",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.None,
+            DecimalPlaces = 1,
+            WidthCss = "118px",
+            GetSiDouble = l => l.PressureGradientNewtonsPerCubicMeter,
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "ElevationAxis",
+            Header = "Hyd Axis",
+            Tooltip = "Global axis measured for hydrostatic head",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = AxisOptions,
+            WidthCss = "92px",
+            GetText = l => l.ElevationAxis.ToString(),
+        },
+        new SpreadsheetColumn<AreaPressureLoad>
+        {
+            Key = "ClampNegativeToZero",
+            Header = "Clamp >=0",
+            Tooltip = "Clamp negative hydrostatic pressures above fluid surface to zero",
+            Kind = SpreadsheetCellKind.Boolean,
+            WidthCss = "74px",
+            GetBool = l => l.ClampNegativeToZero,
+        },
+    ];
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetCaseOptions() =>
+        State.CurrentModel.LoadCases.Keys
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .Select(k => new SpreadsheetSelectOption(k, k))
+            .ToList();
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetShellOptions() =>
+        State.CurrentModel.Shells.Keys
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .Select(k => new SpreadsheetSelectOption(k, k))
+            .ToList();
+
+    private void AddAreaLoad()
+    {
+        string caseId = State.CurrentModel.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "DL";
+        string shellId = State.SelectedShellId
+            ?? State.CurrentModel.Shells.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault()
+            ?? "S1";
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.AreaPressureLoads.Keys, "AL-");
+        AreaPressureLoad load = AreaPressureLoad.Uniform(
+            id, caseId, shellId, AreaLoadDirection.GlobalY, Stress.FromPsf(-50.0));
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Add area load {id}",
+            m => m.WithAreaPressureLoad(load)));
+    }
+
+    private void DeleteAreaLoads(IReadOnlyList<AreaPressureLoad> targets)
+    {
+        if (targets.Count == 0) return;
+        var ids = targets.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        State.ExecuteCommand(ModelCommands.TransformModel(
+            $"Delete {ids.Count} area load(s)",
+            m => m with { AreaPressureLoads = m.AreaPressureLoads.RemoveRange(ids) }));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetLoadsMutator.ApplyAreaPressureLoadsBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

@@ -88,6 +88,31 @@ public sealed record NonlinearIterationRecord(
     int ActiveStatusChanges);
 
 /// <summary>
+/// Reports live per-iteration convergence telemetry during <see cref="NonlinearStaticSolver"/> execution.
+/// </summary>
+/// <param name="CaseIndex">1-based index of the active load case or combination.</param>
+/// <param name="TotalCases">Total number of primary load cases and load combinations to solve.</param>
+/// <param name="CaseId">Identifier of the load case or load combination currently solving.</param>
+/// <param name="IsCombination">True when solving a direct <see cref="Model.LoadCombination"/>.</param>
+/// <param name="Iteration">1-based nonlinear iteration index.</param>
+/// <param name="MaxIterations">Maximum configured nonlinear iterations.</param>
+/// <param name="RelativeDisplacementChange">Relative L2 displacement change from the previous iteration.</param>
+/// <param name="RelativeAxialForceChange">Relative maximum member axial force change from the previous iteration.</param>
+/// <param name="ActiveStatusChanges">Number of tension/compression-only members or soil springs that changed active state.</param>
+/// <param name="Converged">True if this iteration satisfied the configured convergence tolerances.</param>
+public sealed record NonlinearProgressReport(
+    int CaseIndex,
+    int TotalCases,
+    string CaseId,
+    bool IsCombination,
+    int Iteration,
+    int MaxIterations,
+    double RelativeDisplacementChange,
+    double RelativeAxialForceChange,
+    int ActiveStatusChanges,
+    bool Converged);
+
+/// <summary>
 /// Contains the solved nonlinear static response and convergence telemetry for a single
 /// primary load case or directly solved load combination.
 /// </summary>

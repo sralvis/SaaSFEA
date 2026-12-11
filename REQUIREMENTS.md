@@ -6,8 +6,8 @@
 | `FR-1.2` | Consume shared `theEngineeringZone` CSS theme tokens with zero duplicate theme stylesheets | `SaaSFEA.Web` | Phase 1 | Implemented |
 | `FR-1.3` | Strongly-typed SI internal engine with live unit system switching (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) | `SaaSFEA.Core` | Phase 1 | Implemented |
 | `FR-1.4` | Guided 10-step logical workflow rail with 2D/3D mode lock and undo/redo history | `SaaSFEA.Web` | Phase 3 | Implemented |
-| `FR-1.5` | Spreadsheet-style input grid for every data type with Excel/CSV clipboard paste and inline validation | `SaaSFEA.Web` | Phase 3 | Implemented |
-| `FR-1.6` | Interactive Three.js 2D/3D WebGL viewport (picking, drawing, extruded sections, deflected shapes, N/V/M/T diagrams, reactions) | `SaaSFEA.Web` | Phase 3 | Implemented |
+| `FR-1.5` | Spreadsheet-style input grid for every data type (including Plate/Shells, Rigid Diaphragms, Area Loads, P-Delta/Modal/Buckling options, Convergence Logs, Shell Stresses, and Modes) with Excel/CSV clipboard paste and inline validation | `SaaSFEA.Web` | Phase 3 & 5 | Implemented |
+| `FR-1.6` | Interactive Three.js 2D/3D WebGL viewport (picking, drawing, extruded sections, deflected shapes, N/V/M/T diagrams, reactions, Plate/Shell meshes, Von Mises & moment contours, and 60fps animated mode shapes) | `SaaSFEA.Web` | Phase 3 & 5 | Implemented |
 | `FR-2.1` | 2D/3D Truss and Euler-Bernoulli/Timoshenko Frame linear static solver with end releases, rigid offsets, thermal & distributed loads | `SaaSFEA.Core` | Phase 2 | Implemented |
 | `FR-2.2` | Pure-C# CSR sparse matrix assembler, RCM bandwidth reordering, and sparse $LDL^T$/Cholesky direct solver | `SaaSFEA.Core` | Phase 2 | Implemented |
 | `FR-2.3` | Automated xUnit verification suite matching SAP2000, RISA-3D, and STAAD.Pro closed-form frame/truss benchmarks ($\le 0.1\%$) | `SaaSFEA.Core.Tests` | Phase 2 | Implemented |
@@ -24,5 +24,5 @@
 | `FR-4.4` | Standalone `/tools/` widget extraction (2D Beam, Section Lookup, 2D Truss) | `SaaSFEA.Web` | Phase 6 | Planned |
 | `NFR-1.1` | Zero warnings under `dotnet build -p:TreatWarningsAsErrors=true` and 100% green `dotnet test` gate | Solution-wide | All | Active |
 | `NFR-1.2` | Hardened static Nginx container (`read_only: true`, `cap_drop: [ALL]`) | `nginx.conf` | Phase 1 | In Progress |
-| `NFR-1.3` | Dedicated Web Worker solver offloading to preserve 60fps main-thread WebGL rendering | `SaaSFEA.Web` | Phase 5 | Planned |
+| `NFR-1.3` | Dedicated Web Worker solver offloading (`BrowserSolverWorkerBridge` / `solverWorker.js` with binary typed-array transfer, live progress, and instant cancellation) to preserve 60fps main-thread WebGL rendering | `SaaSFEA.Web` | Phase 5 | Implemented |
 | `NFR-1.4` | Zero personal names or PII in code, comments, commits, or calculation reports | Solution-wide | All | Active |

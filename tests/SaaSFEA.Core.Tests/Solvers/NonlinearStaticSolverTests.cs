@@ -302,6 +302,41 @@ public sealed class NonlinearStaticSolverTests
         Assert.True(relErr <= 0.001, $"Tension-stiffened drift error {relErr * 100:F4}% > 0.1%.");
     }
 
+    [Fact]
+    public void Solve_ProgressCallbackAndCancellation_StreamsReportsAndCancels()
+    {
+        IsotropicMaterial mat = MaterialPresets.SteelA992();
+        CrossSection sec = CrossSection.CreateRectangular("R100", "Rect", Length.FromInches(6.0), Length.FromInches(10.0));
+        StructuralModel model = StructuralModel.Empty
+            .WithMaterial(mat)
+            .WithCrossSection(sec)
+            .WithNode(new StructuralNode("N1", Length.Zero, Length.Zero, Length.Zero))
+            .WithNode(new StructuralNode("N2", Length.Zero, Length.FromInches(100.0), Length.Zero))
+            .WithMember(new FrameMember("M1", "N1", "N2", mat.Id, sec.Id))
+            .WithSupport(NodalSupport.Fixed("S1", "N1"))
+            .WithLoadCase(new LoadCase("LC1", "Lateral", LoadCaseCategory.Wind))
+            .WithNodalLoad(new NodalLoad("L1", "LC1", "N2", fx: Force.FromKips(5.0), fy: Force.FromKips(-100.0)));
+
+        var reports = new List<NonlinearProgressReport>();
+        NonlinearAnalysisResult res = NonlinearStaticSolver.Solve(
+            model,
+            new NonlinearSolverOptions { Dimension = AnalysisDimension.PlaneXY2D, EnablePDelta = true },
+            reports.Add,
+            CancellationToken.None);
+
+        Assert.True(res.IsSuccess);
+        Assert.NotEmpty(reports);
+        Assert.Contains(reports, r => r.CaseId == "LC1" && r.Converged);
+
+        using var cts = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() =>
+            NonlinearStaticSolver.Solve(
+                model,
+                new NonlinearSolverOptions { Dimension = AnalysisDimension.PlaneXY2D, EnablePDelta = true },
+                _ => cts.Cancel(),
+                cts.Token));
+    }
+
     private static double[] Multiply12(double[] m, double[] v)
     {
         var r = new double[12];

@@ -1,0 +1,271 @@
+@using SaaSFEA.Core.Elements.Shells
+@inject ModelStateService State
+
+@if (IsOpen)
+{
+    <div class="ez-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ez-mesh-title">
+        <div class="ez-modal">
+            <div class="ez-modal-header">
+                <span id="ez-mesh-title" class="ez-modal-title">Rectangular Shell Auto-Mesher</span>
+                <button type="button" class="ez-btn ez-btn-ghost ez-btn-icon" title="Close dialog" @onclick="Close">✕</button>
+            </div>
+
+            <div class="ez-modal-body">
+                <div class="ez-form-row">
+                    <label class="ez-field" title="Plane orientation of the rectangular slab or shear wall">
+                        <span>Panel Plane</span>
+                        <select class="ez-select" @bind="_planeKind">
+                            <option value="SlabXZ">Horizontal Slab (X-Z at Y)</option>
+                            <option value="SlabXY">Horizontal Plate (X-Y at Z)</option>
+                            <option value="WallXY">Vertical Wall (X-Y at Z)</option>
+                            <option value="WallYZ">Vertical Wall (Y-Z at X)</option>
+                        </select>
+                    </label>
+
+                    <label class="ez-field" title="Shell finite element formulation">
+                        <span>Element Type</span>
+                        <select class="ez-select" @bind="_elementType">
+                            <option value="@ShellElementType.MindlinQuad4">MindlinQuad4 (Thick/Thin Q4)</option>
+                            <option value="@ShellElementType.DkqQuad4">DkqQuad4 (Kirchhoff Q4)</option>
+                            <option value="@ShellElementType.DktTriangle3">DktTriangle3 (Triangle T3)</option>
+                        </select>
+                    </label>
+
+                    <label class="ez-field" title="Active membrane/plate stiffness behavior">
+                        <span>Shell Behavior</span>
+                        <select class="ez-select" @bind="_behavior">
+                            <option value="@ShellBehavior.Shell">Full Shell (Membrane + Bending)</option>
+                            <option value="@ShellBehavior.PlateBendingOnly">Plate Bending Only</option>
+                            <option value="@ShellBehavior.MembraneOnly">Membrane Only</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="ez-form-row">
+                    <label class="ez-field" title="Corner origin coordinate along global X (@State.ActiveUnits.LengthSymbol)">
+                        <span>Origin X (@State.ActiveUnits.LengthSymbol)</span>
+                        <input type="number" step="0.5" class="ez-input ez-mono" @bind="_originX" />
+                    </label>
+                    <label class="ez-field" title="Corner origin / elevation along global Y (@State.ActiveUnits.LengthSymbol)">
+                        <span>Origin Y (@State.ActiveUnits.LengthSymbol)</span>
+                        <input type="number" step="0.5" class="ez-input ez-mono" @bind="_originY" />
+                    </label>
+                    <label class="ez-field" title="Corner origin coordinate along global Z (@State.ActiveUnits.LengthSymbol)">
+                        <span>Origin Z (@State.ActiveUnits.LengthSymbol)</span>
+                        <input type="number" step="0.5" class="ez-input ez-mono" @bind="_originZ" />
+                    </label>
+                </div>
+
+                <div class="ez-form-row">
+                    <label class="ez-field" title="Panel span along primary local axis U">
+                        <span>Span U (@State.ActiveUnits.LengthSymbol)</span>
+                        <input type="number" step="0.5" min="0.1" class="ez-input ez-mono" @bind="_spanU" />
+                    </label>
+                    <label class="ez-field" title="Panel span or wall height along secondary axis V">
+                        <span>Span / Height V (@State.ActiveUnits.LengthSymbol)</span>
+                        <input type="number" step="0.5" min="0.1" class="ez-input ez-mono" @bind="_spanV" />
+                    </label>
+                    <label class="ez-field" title="Number of mesh elements along axis U">
+                        <span>Divisions U</span>
+                        <input type="number" min="1" max="32" class="ez-input ez-mono" @bind="_divU" />
+                    </label>
+                    <label class="ez-field" title="Number of mesh elements along axis V">
+                        <span>Divisions V</span>
+                        <input type="number" min="1" max="32" class="ez-input ez-mono" @bind="_divV" />
+                    </label>
+                </div>
+
+                <div class="ez-form-row">
+                    <label class="ez-field" title="Uniform plate/wall thickness (@State.ActiveUnits.LengthSymbol)">
+                        <span>Thickness (@State.ActiveUnits.LengthSymbol)</span>
+                        <input type="number" step="0.05" min="0.005" class="ez-input ez-mono" @bind="_thickness" />
+                    </label>
+
+                    <label class="ez-field" title="Material ID assigned to all generated shell elements">
+                        <span>Material ID</span>
+                        <select class="ez-select" @bind="_materialId">
+                            @if (State.CurrentModel.Materials.Count == 0)
+                            {
+                                <option value="__AUTO_CONCRETE__">Create Concrete 4,000 psi Preset</option>
+                            }
+                            @foreach (Material mat in State.CurrentModel.Materials.Values.OrderBy(m => m.Id, StringComparer.Ordinal))
+                            {
+                                <option value="@mat.Id">@mat.Id — @mat.Name</option>
+                            }
+                        </select>
+                    </label>
+
+                    <label class="ez-field" title="Prefix for generated shell &amp; node identifiers">
+                        <span>ID Prefix</span>
+                        <input class="ez-input ez-mono" @bind="_idPrefix" />
+                    </label>
+                </div>
+
+                <div class="ez-form-row">
+                    <label class="ez-field" title="Pin all perimeter edge nodes that do not yet have supports">
+                        <span>
+                            <input type="checkbox" @bind="_pinPerimeter" />
+                            Auto-pin unrestrained perimeter nodes
+                        </span>
+                    </label>
+
+                    <label class="ez-field" title="Optionally create a RigidDiaphragm across the generated panel nodes">
+                        <span>
+                            <input type="checkbox" @bind="_createDiaphragm" />
+                            Create Rigid Diaphragm for slab nodes
+                        </span>
+                    </label>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_error))
+                {
+                    <div class="ez-badge ez-badge-danger">@_error</div>
+                }
+            </div>
+
+            <div class="ez-modal-footer">
+                <button type="button" class="ez-btn ez-btn-ghost" @onclick="Close">Cancel</button>
+                <button type="button"
+                        class="ez-btn ez-btn-primary"
+                        title="Generate stitched mesh elements and merge coincident nodes atomically"
+                        @onclick="GenerateMesh">
+                    ⊞ Generate Shell Mesh
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Gets or sets whether the auto-mesher modal is open.</summary>
+    [Parameter] public bool IsOpen { get; set; }
+
+    /// <summary>Invoked when the modal closes.</summary>
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    private string _planeKind = "SlabXZ";
+    private ShellElementType _elementType = ShellElementType.MindlinQuad4;
+    private ShellBehavior _behavior = ShellBehavior.Shell;
+    private double _originX;
+    private double _originY;
+    private double _originZ;
+    private double _spanU = 20.0;
+    private double _spanV = 16.0;
+    private int _divU = 6;
+    private int _divV = 4;
+    private double _thickness = 0.67;
+    private string _materialId = "__AUTO_CONCRETE__";
+    private string _idPrefix = "S";
+    private bool _pinPerimeter;
+    private bool _createDiaphragm;
+    private string? _error;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (IsOpen)
+        {
+            _error = null;
+            UnitSystem u = State.ActiveUnits;
+            _spanU = Math.Round(u.ToDisplay(Length.FromFeet(24.0)), 2);
+            _spanV = Math.Round(u.ToDisplay(Length.FromFeet(18.0)), 2);
+            _thickness = Math.Round(u.ToDisplay(Length.FromInches(8.0)), 3);
+            _materialId = State.CurrentModel.Materials.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault()
+                ?? "__AUTO_CONCRETE__";
+        }
+    }
+
+    private void GenerateMesh()
+    {
+        try
+        {
+            _error = null;
+            UnitSystem u = State.ActiveUnits;
+            Length ox = u.LengthFromDisplay(_originX);
+            Length oy = u.LengthFromDisplay(_originY);
+            Length oz = u.LengthFromDisplay(_originZ);
+            Length spanU = u.LengthFromDisplay(Math.Max(0.05, _spanU));
+            Length spanV = u.LengthFromDisplay(Math.Max(0.05, _spanV));
+            Length thk = u.LengthFromDisplay(Math.Max(0.002, _thickness));
+            int dU = Math.Clamp(_divU, 1, 32);
+            int dV = Math.Clamp(_divV, 1, 32);
+            string prefix = string.IsNullOrWhiteSpace(_idPrefix) ? "S" : _idPrefix.Trim();
+
+            StructuralModel baseModel = State.CurrentModel;
+            string matId = _materialId;
+            if (matId == "__AUTO_CONCRETE__" || !baseModel.Materials.ContainsKey(matId))
+            {
+                Material concrete = MaterialPresets.Concrete4000Psi("MAT-CONC-4000");
+                matId = concrete.Id;
+                baseModel = baseModel.WithMaterial(concrete);
+            }
+
+            RectangularMeshResult mesh = _planeKind switch
+            {
+                "SlabXY" => RectangularShellMesher.MeshHorizontalSlabXY(
+                    baseModel, ox, oy, oz, spanU, spanV, dU, dV, matId, thk, _elementType, _behavior,
+                    idPrefix: prefix),
+                "WallXY" => RectangularShellMesher.MeshVerticalWallXY(
+                    baseModel, ox, oy, oz, spanU, spanV, dU, dV, matId, thk, _elementType, _behavior,
+                    idPrefix: prefix),
+                "WallYZ" => RectangularShellMesher.MeshVerticalWallYZ(
+                    baseModel, ox, oy, oz, spanU, spanV, dU, dV, matId, thk, _elementType, _behavior,
+                    idPrefix: prefix),
+                _ => RectangularShellMesher.MeshHorizontalSlabXZ(
+                    baseModel, ox, oz, oy, spanU, spanV, dU, dV, matId, thk, _elementType, _behavior,
+                    idPrefix: prefix),
+            };
+
+            StructuralModel next = mesh.Model;
+
+            if (_pinPerimeter)
+            {
+                var supportedNodes = next.Supports.Values.Select(s => s.NodeId).ToHashSet(StringComparer.Ordinal);
+                foreach (string nid in mesh.PerimeterNodeIds)
+                {
+                    if (!supportedNodes.Contains(nid))
+                    {
+                        next = next.WithSupport(NodalSupport.Pinned($"SUP-{nid}", nid));
+                    }
+                }
+            }
+
+            if (_createDiaphragm && mesh.NodeGrid.Length >= 2)
+            {
+                var allNodes = new List<string>(mesh.NodeGrid.Length);
+                foreach (string nid in mesh.NodeGrid)
+                {
+                    if (!allNodes.Contains(nid, StringComparer.Ordinal))
+                    {
+                        allNodes.Add(nid);
+                    }
+                }
+
+                string master = mesh.NodeGrid[dU / 2, dV / 2];
+                List<string> slaves = allNodes.Where(n => !string.Equals(n, master, StringComparison.Ordinal)).ToList();
+                if (slaves.Count > 0)
+                {
+                    DiaphragmPlane plane = _planeKind switch
+                    {
+                        "SlabXY" or "WallXY" => DiaphragmPlane.XY,
+                        "WallYZ" => DiaphragmPlane.YZ,
+                        _ => DiaphragmPlane.XZ,
+                    };
+                    string diaId = SpreadsheetStructureMutator.GenerateNextId(next.RigidDiaphragms.Keys, "DIA-");
+                    next = next.WithRigidDiaphragm(new RigidDiaphragm(diaId, master, slaves, plane, $"Diaphragm {prefix}"));
+                }
+            }
+
+            State.ExecuteCommand(ModelCommands.TransformModel(
+                $"Auto-mesh {dU}x{dV} {_planeKind} ({mesh.ShellIds.Count} shells)",
+                _ => next));
+            _ = Close();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private Task Close() => OnClosed.InvokeAsync();
+}

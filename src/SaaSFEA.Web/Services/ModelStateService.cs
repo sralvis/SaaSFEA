@@ -1,5 +1,7 @@
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Solvers;
+using SaaSFEA.Core.Solvers.Dynamics;
+using SaaSFEA.Core.Solvers.Nonlinear;
 using SaaSFEA.Core.Units;
 using SaaSFEA.IO.Sap2000;
 using SaaSFEA.Web.Components.Viewport;
@@ -18,6 +20,9 @@ public sealed class ModelStateService
 
     private readonly List<IModelCommand> _undoStack = [];
     private readonly List<IModelCommand> _redoStack = [];
+    private readonly ISolverBridge? _solverBridge;
+    private readonly List<ConvergenceLogEntry> _liveLogs = [];
+    private CancellationTokenSource? _activeSolveCts;
     private WorkspaceSnapshot _snapshot;
 
     /// <summary>Occurs whenever any reactive model, selection, or UI shell property changes.</summary>
@@ -26,8 +31,16 @@ public sealed class ModelStateService
     /// <summary>
     /// Initializes a new <see cref="ModelStateService"/> with an empty 2D workspace in <c>kip-ft</c>.
     /// </summary>
-    public ModelStateService()
+    public ModelStateService() : this(solverBridge: null)
     {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="ModelStateService"/> backed by an optional Web Worker <see cref="ISolverBridge"/>.
+    /// </summary>
+    public ModelStateService(ISolverBridge? solverBridge)
+    {
+        _solverBridge = solverBridge;
         _snapshot = StructuralTemplateFactory.CreateBlank(UnitPreset.KipFt, AnalysisDimension.PlaneXY2D);
         ValidationResult = _snapshot.Model.Validate();
     }
@@ -77,6 +90,27 @@ public sealed class ModelStateService
     /// <summary>Gets whether node and member identifier labels are displayed in the viewport.</summary>
     public bool ShowLabels { get; private set; } = true;
 
+    /// <summary>Gets whether plate/shell element edge wireframes are rendered in the viewport.</summary>
+    public bool ShowShellWireframe { get; private set; } = true;
+
+    /// <summary>Gets the active stress or bending moment scalar contour rendered on plate/shell elements.</summary>
+    public ViewportShellContourKind ActiveShellContour { get; private set; } = ViewportShellContourKind.VonMisesMax;
+
+    /// <summary>Gets the active eigenvalue mode-shape overlay family (Modal vibration or Linear Buckling).</summary>
+    public ViewportModeSource ActiveModeSource { get; private set; } = ViewportModeSource.None;
+
+    /// <summary>Gets the 1-based modal or buckling mode number currently visualized.</summary>
+    public int SelectedModeNumber { get; private set; } = 1;
+
+    /// <summary>Gets whether viewport mode shapes oscillate continuously at 60 fps.</summary>
+    public bool AnimateModeShape { get; private set; } = true;
+
+    /// <summary>Gets the harmonic animation frequency multiplier in Hz-equivalent cycles/sec.</summary>
+    public double ModeAnimationSpeed { get; private set; } = 1.0;
+
+    /// <summary>Gets the user scaling multiplier applied atop auto-computed mode-shape deflection.</summary>
+    public double ModeAmplitudeMultiplier { get; private set; } = 1.0;
+
     /// <summary>Gets the active internal force/moment diagram rendered in the viewport.</summary>
     public ViewportDiagramKind ActiveDiagram { get; private set; } = ViewportDiagramKind.None;
 
@@ -104,6 +138,52 @@ public sealed class ModelStateService
     /// <summary>Gets the latest linear static analysis result, or <c>null</c> if not yet run.</summary>
     public LinearStaticAnalysisResult? AnalysisResult { get; private set; }
 
+    /// <summary>Gets the latest nonlinear P-Delta / tension-compression analysis result, if run.</summary>
+    public NonlinearAnalysisResult? NonlinearResult { get; private set; }
+
+    /// <summary>Gets the latest undamped modal analysis result, if run.</summary>
+    public ModalAnalysisResult? ModalResult { get; private set; }
+
+    /// <summary>Gets the latest linear elastic buckling result, if run.</summary>
+    public LinearBucklingResult? BucklingResult { get; private set; }
+
+    /// <summary>Gets whether any structural analysis result (static, nonlinear, modal, or buckling) is available.</summary>
+    public bool HasAnyAnalysisResult =>
+        AnalysisResult is { IsSuccess: true } ||
+        NonlinearResult is { IsSuccess: true } ||
+        ModalResult is { IsSuccess: true } ||
+        BucklingResult is { IsSuccess: true };
+
+    /// <summary>Gets the selected primary solver mode.</summary>
+    public SolverRunMode SolverMode { get; private set; } = SolverRunMode.LinearStatic;
+
+    /// <summary>Gets whether modal natural vibration extraction also runs after static/nonlinear solve.</summary>
+    public bool AlsoRunModal { get; private set; }
+
+    /// <summary>Gets whether linear buckling extraction also runs after static/nonlinear solve.</summary>
+    public bool AlsoRunBuckling { get; private set; }
+
+    /// <summary>Gets the active nonlinear / P-Delta solver options.</summary>
+    public NonlinearAnalysisConfig NonlinearConfig { get; private set; } = NonlinearAnalysisConfig.Default;
+
+    /// <summary>Gets the active modal eigensolver options.</summary>
+    public ModalAnalysisConfig ModalConfig { get; private set; } = ModalAnalysisConfig.Default;
+
+    /// <summary>Gets the active linear buckling options.</summary>
+    public BucklingAnalysisConfig BucklingConfig { get; private set; } = BucklingAnalysisConfig.Default;
+
+    /// <summary>Gets ordered convergence log rows captured live during solver execution.</summary>
+    public IReadOnlyList<ConvergenceLogEntry> ConvergenceLogs => _liveLogs;
+
+    /// <summary>Gets the live worker progress telemetry during solving.</summary>
+    public SolverProgressUpdate? CurrentProgress { get; private set; }
+
+    /// <summary>Gets the wall-clock duration of the latest solver execution in milliseconds.</summary>
+    public double LastSolveElapsedMs { get; private set; }
+
+    /// <summary>Gets whether the UI is configured to offload solves to a dedicated browser Web Worker.</summary>
+    public bool UsesDedicatedWorker => _solverBridge?.UsesDedicatedWorker ?? false;
+
     /// <summary>Gets whether <see cref="AnalysisResult"/> is stale due to subsequent model edits.</summary>
     public bool IsResultsStale { get; private set; }
 
@@ -112,6 +192,9 @@ public sealed class ModelStateService
 
     /// <summary>Gets the currently selected member ID in the viewport/spreadsheets.</summary>
     public string? SelectedMemberId { get; private set; }
+
+    /// <summary>Gets the currently selected shell element ID in the viewport/spreadsheets.</summary>
+    public string? SelectedShellId { get; private set; }
 
     /// <summary>Gets the currently active load case or combination ID for load/result display.</summary>
     public string? SelectedResultCaseId { get; private set; }
@@ -415,16 +498,137 @@ public sealed class ModelStateService
         NotifyStateChanged();
     }
 
-    /// <summary>Clears any active node or member selection.</summary>
+    /// <summary>Toggles plate/shell edge wireframe visibility in the viewport.</summary>
+    public void ToggleShellWireframe()
+    {
+        ShowShellWireframe = !ShowShellWireframe;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Selects the scalar contour rendered across plate/shell meshes in the viewport.</summary>
+    public void SetActiveShellContour(ViewportShellContourKind contourKind)
+    {
+        if (ActiveShellContour == contourKind)
+        {
+            return;
+        }
+
+        ActiveShellContour = contourKind;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Selects the active modal or buckling mode shape visualized in the viewport.</summary>
+    public void SelectModeShape(ViewportModeSource source, int modeNumber)
+    {
+        ActiveModeSource = source;
+        SelectedModeNumber = Math.Max(1, modeNumber);
+        NotifyStateChanged();
+    }
+
+    /// <summary>Enables or pauses continuous 60 fps sinusoidal mode-shape animation.</summary>
+    public void SetAnimateModeShape(bool animate)
+    {
+        if (AnimateModeShape == animate)
+        {
+            return;
+        }
+
+        AnimateModeShape = animate;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets the mode-shape oscillation frequency multiplier.</summary>
+    public void SetModeAnimationSpeed(double speed)
+    {
+        if (!double.IsFinite(speed))
+        {
+            return;
+        }
+
+        ModeAnimationSpeed = Math.Clamp(speed, 0.2, 4.0);
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets the visual amplitude multiplier for modal/buckling mode shapes.</summary>
+    public void SetModeAmplitudeMultiplier(double multiplier)
+    {
+        if (!double.IsFinite(multiplier))
+        {
+            return;
+        }
+
+        ModeAmplitudeMultiplier = Math.Clamp(multiplier, 0.1, 10.0);
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets the primary analysis solver mode (Linear, Nonlinear/P-Delta, Modal, Buckling).</summary>
+    public void SetSolverMode(SolverRunMode mode)
+    {
+        if (SolverMode == mode)
+        {
+            return;
+        }
+
+        SolverMode = mode;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets whether modal eigenvalue extraction also runs after static/nonlinear solve.</summary>
+    public void SetAlsoRunModal(bool enable)
+    {
+        if (AlsoRunModal == enable)
+        {
+            return;
+        }
+
+        AlsoRunModal = enable;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Sets whether linear buckling extraction also runs after static/nonlinear solve.</summary>
+    public void SetAlsoRunBuckling(bool enable)
+    {
+        if (AlsoRunBuckling == enable)
+        {
+            return;
+        }
+
+        AlsoRunBuckling = enable;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Updates nonlinear / P-Delta solver options.</summary>
+    public void SetNonlinearConfig(NonlinearAnalysisConfig config)
+    {
+        NonlinearConfig = config ?? NonlinearAnalysisConfig.Default;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Updates modal eigensolver options.</summary>
+    public void SetModalConfig(ModalAnalysisConfig config)
+    {
+        ModalConfig = config ?? ModalAnalysisConfig.Default;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Updates linear buckling eigensolver options.</summary>
+    public void SetBucklingConfig(BucklingAnalysisConfig config)
+    {
+        BucklingConfig = config ?? BucklingAnalysisConfig.Default;
+        NotifyStateChanged();
+    }
+
+    /// <summary>Clears any active node, member, or shell selection.</summary>
     public void ClearSelection()
     {
-        if (SelectedNodeId is null && SelectedMemberId is null)
+        if (SelectedNodeId is null && SelectedMemberId is null && SelectedShellId is null)
         {
             return;
         }
 
         SelectedNodeId = null;
         SelectedMemberId = null;
+        SelectedShellId = null;
         NotifyStateChanged();
     }
 
@@ -447,6 +651,7 @@ public sealed class ModelStateService
         if (nodeId is not null)
         {
             SelectedMemberId = null;
+            SelectedShellId = null;
         }
 
         NotifyStateChanged();
@@ -459,6 +664,20 @@ public sealed class ModelStateService
         if (memberId is not null)
         {
             SelectedNodeId = null;
+            SelectedShellId = null;
+        }
+
+        NotifyStateChanged();
+    }
+
+    /// <summary>Selects a plate/shell element in the viewport and spreadsheet inspector.</summary>
+    public void SelectShell(string? shellId)
+    {
+        SelectedShellId = shellId;
+        if (shellId is not null)
+        {
+            SelectedNodeId = null;
+            SelectedMemberId = null;
         }
 
         NotifyStateChanged();
@@ -472,52 +691,248 @@ public sealed class ModelStateService
     }
 
     /// <summary>
-    /// Validates and solves the current structural model using <see cref="LinearStaticSolver"/>.
+    /// Validates and solves the current structural model synchronously using <see cref="LinearStaticSolver"/>.
+    /// Prefer <see cref="RunAnalysisAsync"/> in interactive browser workflows to execute via the dedicated Web Worker.
     /// </summary>
     public LinearStaticAnalysisResult RunAnalysis()
     {
         IsSolving = true;
+        _liveLogs.Clear();
         NotifyStateChanged();
 
         try
         {
-            LinearStaticAnalysisResult result = LinearStaticSolver.Solve(
-                CurrentModel,
-                new LinearStaticOptions
-                {
-                    Dimension = Dimension,
-                    MemberStations = 11,
-                });
-
-            AnalysisResult = result;
-            ValidationResult = result.ValidationResult;
-            IsResultsStale = false;
-
-            if (result.IsSuccess)
+            var request = new SolverExecutionRequest
             {
-                SelectedResultCaseId ??= result.LoadCombinationResults.Keys.FirstOrDefault()
-                    ?? result.LoadCaseResults.Keys.FirstOrDefault();
-                ActiveStep = WorkflowStepId.Results;
-                SetStatus(
-                    $"Analysis complete — {result.LoadCaseResults.Count} load case(s), {result.LoadCombinationResults.Count} combo(s), RCM BW {result.OriginalBandwidth}→{result.ReorderedBandwidth}.",
-                    isError: false);
-            }
-            else
-            {
-                ActiveStep = WorkflowStepId.Analyze;
-                string firstMsg = result.ValidationResult.Errors.FirstOrDefault()?.Message
-                    ?? result.FactorizationDiagnostics.FirstOrDefault()?.Message
-                    ?? "Analysis failed; inspect diagnostics.";
-                SetStatus($"Analysis failed: {firstMsg}", isError: true);
-            }
+                JobId = Guid.NewGuid().ToString("N"),
+                ModelJson = ModelSerializationService.Serialize(_snapshot),
+                Dimension = Dimension,
+                RunMode = SolverRunMode.LinearStatic,
+            };
 
-            return result;
+            SolverExecutionOutcome outcome = SolverWorkerEngine.ExecuteRequest(request, onProgress: null, CancellationToken.None);
+            ApplyOutcome(outcome);
+            return AnalysisResult!;
         }
         finally
         {
             IsSolving = false;
+            CurrentProgress = null;
             NotifyStateChanged();
         }
+    }
+
+    /// <summary>
+    /// Executes the active analysis mode off the Blazor UI thread via the dedicated Web Worker solver bridge,
+    /// streaming convergence ticks and supporting immediate user cancellation.
+    /// </summary>
+    public async Task RunAnalysisAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsSolving)
+        {
+            return;
+        }
+
+        IsSolving = true;
+        _liveLogs.Clear();
+        CurrentProgress = new SolverProgressUpdate(
+            JobId: string.Empty,
+            Stage: "Initializing Worker",
+            PercentComplete: 2.0,
+            CaseId: string.Empty,
+            IsCombination: false,
+            CaseIndex: 0,
+            TotalCases: 0,
+            Iteration: 0,
+            MaxIterations: 0,
+            RelativeDisplacementChange: 0.0,
+            RelativeAxialForceChange: 0.0,
+            ActiveStatusChanges: 0,
+            Converged: false,
+            Message: "Transferring structural model to solver worker...");
+        SetStatus("Running analysis in solver worker...", isError: false);
+        NotifyStateChanged();
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _activeSolveCts = linkedCts;
+
+        try
+        {
+            var request = new SolverExecutionRequest
+            {
+                JobId = Guid.NewGuid().ToString("N"),
+                ModelJson = ModelSerializationService.Serialize(_snapshot),
+                Dimension = Dimension,
+                RunMode = SolverMode,
+                AlsoRunModal = AlsoRunModal,
+                AlsoRunBuckling = AlsoRunBuckling,
+                NonlinearConfig = NonlinearConfig,
+                ModalConfig = ModalConfig,
+                BucklingConfig = BucklingConfig,
+            };
+
+            void HandleProgress(SolverProgressUpdate update)
+            {
+                CurrentProgress = update;
+                if (update.Iteration > 0 && !string.IsNullOrEmpty(update.CaseId))
+                {
+                    _liveLogs.Add(new ConvergenceLogEntry(
+                        update.CaseId,
+                        update.IsCombination,
+                        update.Iteration,
+                        update.RelativeDisplacementChange,
+                        update.RelativeAxialForceChange,
+                        update.ActiveStatusChanges,
+                        update.Converged,
+                        update.Message));
+                }
+
+                SetStatus(update.Message, isError: false);
+                NotifyStateChanged();
+            }
+
+            SolverExecutionOutcome outcome = _solverBridge is not null
+                ? await _solverBridge.ExecuteAsync(request, HandleProgress, linkedCts.Token).ConfigureAwait(false)
+                : SolverWorkerEngine.ExecuteRequest(request, HandleProgress, linkedCts.Token);
+
+            ApplyOutcome(outcome);
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeSolveCts, linkedCts))
+            {
+                _activeSolveCts = null;
+            }
+
+            IsSolving = false;
+            CurrentProgress = null;
+            NotifyStateChanged();
+        }
+    }
+
+    /// <summary>Immediately cancels any running worker analysis job.</summary>
+    public void CancelAnalysis()
+    {
+        if (!IsSolving)
+        {
+            return;
+        }
+
+        _activeSolveCts?.Cancel();
+        SetStatus("Cancelling solver worker...", isError: false);
+        NotifyStateChanged();
+    }
+
+    private void ApplyOutcome(SolverExecutionOutcome outcome)
+    {
+        LastSolveElapsedMs = outcome.ElapsedMilliseconds;
+
+        if (outcome.Status == SolverExecutionStatus.Cancelled)
+        {
+            SetStatus(outcome.ErrorMessage ?? "Analysis cancelled by user.", isError: true);
+            return;
+        }
+
+        if (outcome.Status == SolverExecutionStatus.Failed)
+        {
+            ActiveStep = WorkflowStepId.Analyze;
+            SetStatus($"Analysis failed: {outcome.ErrorMessage ?? "Unknown solver error."}", isError: true);
+            return;
+        }
+
+        if (outcome.ConvergenceLogs.Count > 0)
+        {
+            _liveLogs.Clear();
+            _liveLogs.AddRange(outcome.ConvergenceLogs);
+        }
+
+        AnalysisResult = outcome.LinearResult;
+        NonlinearResult = outcome.NonlinearResult;
+        ModalResult = outcome.ModalResult;
+        BucklingResult = outcome.BucklingResult;
+        IsResultsStale = false;
+
+        ModelValidationResult? resolvedValidation =
+            outcome.LinearResult?.ValidationResult
+            ?? outcome.NonlinearResult?.ValidationResult
+            ?? outcome.ModalResult?.ValidationResult
+            ?? outcome.BucklingResult?.ValidationResult;
+        if (resolvedValidation is not null)
+        {
+            ValidationResult = resolvedValidation;
+        }
+
+        if (AnalysisResult is { IsSuccess: true })
+        {
+            SelectedResultCaseId ??= AnalysisResult.LoadCombinationResults.Keys.FirstOrDefault()
+                ?? AnalysisResult.LoadCaseResults.Keys.FirstOrDefault();
+        }
+
+        if (outcome.RunMode == SolverRunMode.ModalOnly && outcome.ModalResult is { IsSuccess: true, Modes.Count: > 0 })
+        {
+            ActiveModeSource = ViewportModeSource.Modal;
+            SelectedModeNumber = outcome.ModalResult.Modes[0].ModeNumber;
+        }
+        else if (outcome.RunMode == SolverRunMode.BucklingOnly && outcome.BucklingResult is { IsSuccess: true, Modes.Count: > 0 })
+        {
+            ActiveModeSource = ViewportModeSource.Buckling;
+            SelectedModeNumber = outcome.BucklingResult.Modes[0].ModeNumber;
+        }
+        else if (ActiveModeSource == ViewportModeSource.Modal && (outcome.ModalResult is null || outcome.ModalResult.Modes.Count == 0))
+        {
+            ActiveModeSource = ViewportModeSource.None;
+        }
+        else if (ActiveModeSource == ViewportModeSource.Buckling && (outcome.BucklingResult is null || outcome.BucklingResult.Modes.Count == 0))
+        {
+            ActiveModeSource = ViewportModeSource.None;
+        }
+
+        bool succeeded =
+            (outcome.LinearResult is null || outcome.LinearResult.IsSuccess) &&
+            (outcome.NonlinearResult is null || outcome.NonlinearResult.IsSuccess) &&
+            (outcome.ModalResult is null || outcome.ModalResult.IsSuccess) &&
+            (outcome.BucklingResult is null || outcome.BucklingResult.IsSuccess) &&
+            HasAnyAnalysisResult;
+
+        if (succeeded)
+        {
+            ActiveStep = WorkflowStepId.Results;
+            SetStatus(BuildSuccessSummary(outcome), isError: false);
+        }
+        else
+        {
+            ActiveStep = WorkflowStepId.Analyze;
+            string firstMsg = resolvedValidation?.Errors.FirstOrDefault()?.Message
+                ?? outcome.LinearResult?.FactorizationDiagnostics.FirstOrDefault()?.Message
+                ?? outcome.ModalResult?.Diagnostics.FirstOrDefault()?.Message
+                ?? outcome.BucklingResult?.Diagnostics.FirstOrDefault()?.Message
+                ?? outcome.ErrorMessage
+                ?? "Analysis failed; inspect convergence log & diagnostics.";
+            SetStatus($"Analysis failed: {firstMsg}", isError: true);
+        }
+    }
+
+    private string BuildSuccessSummary(SolverExecutionOutcome outcome)
+    {
+        string workerTag = UsesDedicatedWorker ? "Web Worker" : "Local";
+        if (outcome.RunMode == SolverRunMode.NonlinearPDelta && outcome.NonlinearResult is { } nl)
+        {
+            int maxIter = Math.Max(1, nl.LoadCaseResults.Values.Concat(nl.LoadCombinationResults.Values).Max(r => (int?)r.IterationCount) ?? 1);
+            return $"Nonlinear/P-Delta complete ({workerTag}, {outcome.ElapsedMilliseconds:F0} ms, max {maxIter} iter) — {nl.LoadCaseResults.Count} case(s), {nl.LoadCombinationResults.Count} combo(s).";
+        }
+
+        if (outcome.RunMode == SolverRunMode.ModalOnly && outcome.ModalResult is { Modes.Count: > 0 } mo)
+        {
+            return $"Modal complete ({workerTag}, {outcome.ElapsedMilliseconds:F0} ms) — {mo.Modes.Count} modes, f1 = {mo.Modes[0].FrequencyHz:F3} Hz (T1 = {mo.Modes[0].PeriodSeconds:F3} s).";
+        }
+
+        if (outcome.RunMode == SolverRunMode.BucklingOnly && outcome.BucklingResult is { Modes.Count: > 0 } bk)
+        {
+            return $"Buckling complete ({workerTag}, {outcome.ElapsedMilliseconds:F0} ms) — {bk.Modes.Count} modes, lambda_cr1 = {bk.Modes[0].LoadFactor:F3}.";
+        }
+
+        LinearStaticAnalysisResult res = outcome.LinearResult!;
+        return $"Analysis complete ({workerTag}, {outcome.ElapsedMilliseconds:F0} ms) — {res.LoadCaseResults.Count} load case(s), {res.LoadCombinationResults.Count} combo(s), RCM BW {res.OriginalBandwidth}→{res.ReorderedBandwidth}.";
     }
 
     /// <summary>Serializes the current workspace to <c>.sfea.json</c> and marks the model clean.</summary>
@@ -656,18 +1071,20 @@ public sealed class ModelStateService
         WorkflowStepId.Supports => CurrentModel.Supports.Count > 0
             ? (StepBadgeStatus.Complete, CurrentModel.Supports.Count.ToString())
             : (CurrentModel.Members.Count > 0 ? StepBadgeStatus.Warning : StepBadgeStatus.Pending, "0"),
-        WorkflowStepId.MembersAndPlates => CurrentModel.Members.Count > 0
-            ? (StepBadgeStatus.Complete, CurrentModel.Members.Count.ToString())
+        WorkflowStepId.MembersAndPlates => (CurrentModel.Members.Count + CurrentModel.Shells.Count) > 0
+            ? (StepBadgeStatus.Complete, $"{CurrentModel.Members.Count + CurrentModel.Shells.Count}")
             : (StepBadgeStatus.Pending, "0"),
         WorkflowStepId.LoadsAndCombos => CurrentModel.LoadCases.Count > 0
             ? (StepBadgeStatus.Complete, $"{CurrentModel.LoadCases.Count}+{CurrentModel.LoadCombinations.Count}")
             : (StepBadgeStatus.Pending, "0"),
-        WorkflowStepId.Analyze => !ValidationResult.IsValid
-            ? (StepBadgeStatus.Warning, $"{ValidationResult.Errors.Count}!")
-            : (AnalysisResult is { IsSuccess: true } && !IsResultsStale
-                ? (StepBadgeStatus.Complete, "OK")
-                : (StepBadgeStatus.Pending, "Run")),
-        WorkflowStepId.Results => AnalysisResult is { IsSuccess: true }
+        WorkflowStepId.Analyze => IsSolving
+            ? (StepBadgeStatus.Warning, "…")
+            : (!ValidationResult.IsValid
+                ? (StepBadgeStatus.Warning, $"{ValidationResult.Errors.Count}!")
+                : (HasAnyAnalysisResult && !IsResultsStale
+                    ? (StepBadgeStatus.Complete, "OK")
+                    : (StepBadgeStatus.Pending, "Run"))),
+        WorkflowStepId.Results => HasAnyAnalysisResult
             ? (IsResultsStale ? StepBadgeStatus.Warning : StepBadgeStatus.Complete,
                 IsResultsStale ? "Stale" : "Ready")
             : (StepBadgeStatus.Pending, "—"),
@@ -703,7 +1120,7 @@ public sealed class ModelStateService
     private void RefreshValidationAndResultsStaleness()
     {
         ValidationResult = CurrentModel.Validate();
-        if (AnalysisResult is not null)
+        if (HasAnyAnalysisResult || AnalysisResult is not null || NonlinearResult is not null || ModalResult is not null || BucklingResult is not null)
         {
             IsResultsStale = true;
         }
@@ -726,10 +1143,19 @@ public sealed class ModelStateService
         IsDirty = false;
         LastImportDiagnostic = null;
         AnalysisResult = null;
+        NonlinearResult = null;
+        ModalResult = null;
+        BucklingResult = null;
+        _liveLogs.Clear();
+        CurrentProgress = null;
+        LastSolveElapsedMs = 0.0;
         IsResultsStale = false;
         ActiveDiagram = ViewportDiagramKind.None;
+        ActiveModeSource = ViewportModeSource.None;
+        SelectedModeNumber = 1;
         SelectedNodeId = null;
         SelectedMemberId = null;
+        SelectedShellId = null;
         SelectedResultCaseId = CurrentModel.LoadCombinations.Keys.FirstOrDefault()
             ?? CurrentModel.LoadCases.Keys.FirstOrDefault();
         ValidationResult = CurrentModel.Validate();

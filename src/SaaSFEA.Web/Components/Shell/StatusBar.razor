@@ -18,8 +18,17 @@
         }
         <span title="Nodes in model">N: @State.CurrentModel.Nodes.Count</span>
         <span title="Members in model">M: @State.CurrentModel.Members.Count</span>
+        <span title="Plate / Shell elements in model">Sh: @State.CurrentModel.Shells.Count</span>
         <span title="Supports in model">S: @State.CurrentModel.Supports.Count</span>
         <span title="Load Cases + Load Combinations">L: @State.CurrentModel.LoadCases.Count+@State.CurrentModel.LoadCombinations.Count</span>
+        @if (State.IsSolving && State.CurrentProgress is { } prog)
+        {
+            <span class="ez-badge ez-badge-accent" title="@prog.Message">@prog.Stage @($"{prog.PercentComplete:F0}%")</span>
+        }
+        else if (State.LastSolveElapsedMs > 0 && State.HasAnyAnalysisResult)
+        {
+            <span class="ez-badge ez-badge-success" title="Wall-clock solver duration">@($"{State.LastSolveElapsedMs:F0} ms")</span>
+        }
         <span title="Undo / Redo stack depth">Hist: @State.UndoCount/@State.RedoCount</span>
         <span class="ez-status-units" title="Active Display Units (Canonical SI Internal)">
             @State.ActiveUnits.Name [@State.ActiveUnits.LengthSymbol | @State.ActiveUnits.ForceSymbol | @State.ActiveUnits.StressSymbol]

@@ -132,12 +132,50 @@ public static class ModelCommands
                     .Select(nl => nl.Id);
                 var nodalLoads = m.NodalLoads.RemoveRange(nodalLoadIds);
 
+                var shellIds = m.Shells.Values
+                    .Where(sh => sh.NodeIds.Contains(nodeId, StringComparer.Ordinal))
+                    .Select(sh => sh.Id)
+                    .ToList();
+                foreach (string shId in shellIds)
+                {
+                    m = m.WithoutShell(shId);
+                }
+
+                var areaLoadIds = m.AreaPressureLoads.Values
+                    .Where(al => shellIds.Contains(al.ShellId, StringComparer.Ordinal))
+                    .Select(al => al.Id);
+                var areaLoads = m.AreaPressureLoads.RemoveRange(areaLoadIds);
+
+                var diaphragmBuilder = m.RigidDiaphragms.ToBuilder();
+                foreach (var kvp in m.RigidDiaphragms)
+                {
+                    if (kvp.Value.MasterNodeId == nodeId)
+                    {
+                        diaphragmBuilder.Remove(kvp.Key);
+                    }
+                    else if (kvp.Value.SlaveNodeIds.Contains(nodeId))
+                    {
+                        var remainingSlaves = kvp.Value.SlaveNodeIds.Where(id => id != nodeId).ToList();
+                        if (remainingSlaves.Count == 0)
+                        {
+                            diaphragmBuilder.Remove(kvp.Key);
+                        }
+                        else
+                        {
+                            diaphragmBuilder[kvp.Key] = new RigidDiaphragm(
+                                kvp.Value.Id, kvp.Value.MasterNodeId, remainingSlaves, kvp.Value.Plane, kvp.Value.Label);
+                        }
+                    }
+                }
+
                 return s with
                 {
                     Model = m with
                     {
                         Supports = supports,
                         NodalLoads = nodalLoads,
+                        AreaPressureLoads = areaLoads,
+                        RigidDiaphragms = diaphragmBuilder.ToImmutable(),
                     },
                 };
             });
@@ -241,5 +279,57 @@ public static class ModelCommands
 
                 return s with { Model = m };
             });
+    }
+
+    /// <summary>Creates a command that adds or replaces a plate/shell element.</summary>
+    public static IModelCommand UpsertShell(ShellElement shell) =>
+        new SnapshotTransformCommand(
+            $"Save shell {shell.Id}",
+            s => s with { Model = s.Model.WithShell(shell) });
+
+    /// <summary>Creates a command that deletes a shell element and all dependent area pressure loads.</summary>
+    public static IModelCommand DeleteShell(string shellId) =>
+        new SnapshotTransformCommand(
+            $"Delete shell {shellId}",
+            s => s with
+            {
+                Model = s.Model.WithoutShell(shellId) with
+                {
+                    AreaPressureLoads = s.Model.AreaPressureLoads.RemoveRange(
+                        s.Model.AreaPressureLoads.Values.Where(l => l.ShellId == shellId).Select(l => l.Id)),
+                },
+            });
+
+    /// <summary>Creates a command that deletes multiple shells and all dependent area pressure loads.</summary>
+    public static IModelCommand DeleteShells(IEnumerable<string> shellIds)
+    {
+        var ids = shellIds.ToHashSet(StringComparer.Ordinal);
+        return new SnapshotTransformCommand(
+            $"Delete {ids.Count} shell(s)",
+            s =>
+            {
+                StructuralModel m = s.Model;
+                foreach (string id in ids)
+                {
+                    m = DeleteShell(id).Execute(s with { Model = m }).Model;
+                }
+
+                return s with { Model = m };
+            });
+    }
+
+    /// <summary>Creates a command that adds or replaces a rigid floor diaphragm constraint.</summary>
+    public static IModelCommand UpsertRigidDiaphragm(RigidDiaphragm diaphragm) =>
+        new SnapshotTransformCommand(
+            $"Save rigid diaphragm {diaphragm.Id}",
+            s => s with { Model = s.Model.WithRigidDiaphragm(diaphragm) });
+
+    /// <summary>Creates a command that removes rigid diaphragm constraints by identifier.</summary>
+    public static IModelCommand DeleteRigidDiaphragms(IEnumerable<string> diaphragmIds)
+    {
+        var ids = diaphragmIds.ToHashSet(StringComparer.Ordinal);
+        return new SnapshotTransformCommand(
+            $"Delete {ids.Count} rigid diaphragm(s)",
+            s => s with { Model = s.Model with { RigidDiaphragms = s.Model.RigidDiaphragms.RemoveRange(ids) } });
     }
 }

@@ -1,3 +1,4 @@
+using SaaSFEA.Core.Elements.Shells;
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Solvers;
 using SaaSFEA.Core.Units;
@@ -20,6 +21,9 @@ public enum StructuralTemplateKind
 
     /// <summary>3D multi-bay, multi-story steel space frame.</summary>
     SpaceFrame3D = 3,
+
+    /// <summary>3D meshed rectangular reinforced-concrete slab with perimeter supports and area pressure loads.</summary>
+    PlateSlab3D = 4,
 }
 
 /// <summary>
@@ -60,8 +64,23 @@ public sealed record StructuralTemplateParameters
     /// <summary>Gets the nodal vertical point load magnitude for trusses (positive downward).</summary>
     public Force TrussNodalLoad { get; init; } = Force.FromKips(12.0);
 
-    /// <summary>Gets whether frame column bases are fully fixed (true) or pinned (false).</summary>
+    /// <summary>Gets whether frame column bases or plate slab perimeter edges are fully fixed (true) or pinned (false).</summary>
     public bool FixedBase { get; init; } = true;
+
+    /// <summary>Gets the uniform shell thickness for plate/shell templates.</summary>
+    public Length ShellThickness { get; init; } = Length.FromInches(8.0);
+
+    /// <summary>Gets the mesh divisions along global X for plate/shell templates.</summary>
+    public int MeshDivisionsX { get; init; } = 6;
+
+    /// <summary>Gets the mesh divisions along global Z for plate/shell templates.</summary>
+    public int MeshDivisionsZ { get; init; } = 4;
+
+    /// <summary>Gets the uniform dead surface pressure magnitude for plate/shell templates (positive downward).</summary>
+    public Stress SurfaceDeadPressure { get; init; } = Stress.FromPsf(85.0);
+
+    /// <summary>Gets the uniform live surface pressure magnitude for plate/shell templates (positive downward).</summary>
+    public Stress SurfaceLivePressure { get; init; } = Stress.FromPsf(50.0);
 
     /// <summary>Gets the preferred display unit preset for the generated model.</summary>
     public UnitPreset UnitPreset { get; init; } = UnitPreset.KipFt;
@@ -113,6 +132,7 @@ public static class StructuralTemplateFactory
             StructuralTemplateKind.Truss2D => BuildTruss2D(parameters, Math.Max(2, baysX)),
             StructuralTemplateKind.PortalFrame2D => BuildPortalFrame2D(parameters, baysX, stories),
             StructuralTemplateKind.SpaceFrame3D => BuildSpaceFrame3D(parameters, baysX, baysZ, stories),
+            StructuralTemplateKind.PlateSlab3D => BuildPlateSlab3D(parameters),
             _ => throw new ArgumentOutOfRangeException(nameof(parameters.Kind), parameters.Kind, "Unsupported template kind."),
         };
     }
@@ -480,6 +500,75 @@ public static class StructuralTemplateFactory
             {
                 Title = $"{baysX}x{baysZ}x{stories} 3D Space Frame",
                 Description = "Generated via 3D Space Frame Quick Wizard (ASTM A992, Moment Space Frame).",
+                DisplayUnitPreset = p.UnitPreset,
+            },
+        };
+
+        return new WorkspaceSnapshot(model, AnalysisDimension.Space3D);
+    }
+
+    private static WorkspaceSnapshot BuildPlateSlab3D(StructuralTemplateParameters p)
+    {
+        GeometryGuard.EnsurePositive(p.ShellThickness, nameof(p.ShellThickness));
+
+        Material concrete = MaterialPresets.Concrete4000Psi("MAT-CONC-4000");
+        int divX = Math.Clamp(p.MeshDivisionsX, 1, 24);
+        int divZ = Math.Clamp(p.MeshDivisionsZ, 1, 24);
+
+        StructuralModel model = StructuralModel.Empty
+            .WithMaterial(concrete)
+            .WithLoadCase(new LoadCase("DL", "Dead", LoadCaseCategory.Dead, selfWeightFactor: 1.0))
+            .WithLoadCase(new LoadCase("LL", "Live", LoadCaseCategory.Live, selfWeightFactor: 0.0));
+
+        RectangularMeshResult mesh = RectangularShellMesher.MeshHorizontalSlabXZ(
+            baseModel: model,
+            originX: Length.Zero,
+            originZ: Length.Zero,
+            elevationY: Length.Zero,
+            spanX: p.SpanLength,
+            spanZ: p.BayWidthZ,
+            divisionsX: divX,
+            divisionsZ: divZ,
+            materialId: concrete.Id,
+            thickness: p.ShellThickness,
+            elementType: ShellElementType.MindlinQuad4,
+            behavior: ShellBehavior.Shell,
+            idPrefix: "S");
+
+        model = mesh.Model;
+
+        foreach (string nid in mesh.PerimeterNodeIds)
+        {
+            NodalSupport sup = p.FixedBase
+                ? NodalSupport.Fixed($"SUP-{nid}", nid)
+                : NodalSupport.Pinned($"SUP-{nid}", nid);
+            model = model.WithSupport(sup);
+        }
+
+        double pDeadPa = Math.Abs(p.SurfaceDeadPressure.Pascals);
+        double pLivePa = Math.Abs(p.SurfaceLivePressure.Pascals);
+
+        foreach (string sid in mesh.ShellIds)
+        {
+            if (pDeadPa > 0.0)
+            {
+                model = model.WithAreaPressureLoad(AreaPressureLoad.Uniform(
+                    $"DL-{sid}", "DL", sid, AreaLoadDirection.GlobalY, Stress.FromPascals(-pDeadPa)));
+            }
+
+            if (pLivePa > 0.0)
+            {
+                model = model.WithAreaPressureLoad(AreaPressureLoad.Uniform(
+                    $"LL-{sid}", "LL", sid, AreaLoadDirection.GlobalY, Stress.FromPascals(-pLivePa)));
+            }
+        }
+
+        model = model.WithGeneratedAsce722Combinations(includeLrfd: true, includeAsd: true) with
+        {
+            Metadata = new StructuralModelMetadata
+            {
+                Title = $"{divX}x{divZ} 3D Concrete Plate Slab",
+                Description = "Generated via 3D Plate Slab Quick Wizard (4,000 psi concrete, Mindlin-Reissner Quad4 shells).",
                 DisplayUnitPreset = p.UnitPreset,
             },
         };

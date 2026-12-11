@@ -59,6 +59,12 @@ public enum SpreadsheetUnitKind
 
     /// <summary>Warping constant (<c>m⁶</c> in SI).</summary>
     WarpingConstant = 16,
+
+    /// <summary>Plate/shell bending moment per unit width (<c>N·m/m</c> in SI).</summary>
+    MomentPerLength = 17,
+
+    /// <summary>Surface area load pressure (<c>Pa = N/m²</c> in SI).</summary>
+    SurfacePressure = 18,
 }
 
 /// <summary>
@@ -222,6 +228,27 @@ public static class SpreadsheetUnitCatalog
         Create("m6", "m⁶", 1.0),
     ];
 
+    private static readonly IReadOnlyList<SpreadsheetUnitOption> MomentPerLengthOptions =
+    [
+        Create("kip-ft/ft", "kip·ft/ft", Moment.From(1.0, MomentUnit.KipFoot).NewtonMeters / FootToMeter),
+        Create("kip-in/in", "kip·in/in", Moment.From(1.0, MomentUnit.KipInch).NewtonMeters / InchToMeter),
+        Create("lb-ft/ft", "lb·ft/ft", Moment.From(1.0, MomentUnit.PoundFoot).NewtonMeters / FootToMeter),
+        Create("kN-m/m", "kN·m/m", Moment.From(1.0, MomentUnit.KilonewtonMeter).NewtonMeters),
+        Create("N-mm/mm", "N·mm/mm", 1.0),
+        Create("N-m/m", "N·m/m", 1.0),
+    ];
+
+    private static readonly IReadOnlyList<SpreadsheetUnitOption> SurfacePressureOptions =
+    [
+        Create("psf", UnitSystem.GetSymbol(StressUnit.PoundPerSquareFoot), Stress.From(1.0, StressUnit.PoundPerSquareFoot).Pascals),
+        Create("ksf", UnitSystem.GetSymbol(StressUnit.KipPerSquareFoot), Stress.From(1.0, StressUnit.KipPerSquareFoot).Pascals),
+        Create("kPa", UnitSystem.GetSymbol(StressUnit.Kilopascal), Stress.From(1.0, StressUnit.Kilopascal).Pascals),
+        Create("psi", UnitSystem.GetSymbol(StressUnit.PoundPerSquareInch), Stress.From(1.0, StressUnit.PoundPerSquareInch).Pascals),
+        Create("ksi", UnitSystem.GetSymbol(StressUnit.KipPerSquareInch), Stress.From(1.0, StressUnit.KipPerSquareInch).Pascals),
+        Create("MPa", UnitSystem.GetSymbol(StressUnit.Megapascal), Stress.From(1.0, StressUnit.Megapascal).Pascals),
+        Create("Pa", UnitSystem.GetSymbol(StressUnit.Pascal), 1.0),
+    ];
+
     private static readonly SpreadsheetUnitOption DimensionlessOption = new("none", string.Empty, 1.0);
 
     /// <summary>Gets all selectable unit options for <paramref name="kind"/>.</summary>
@@ -244,6 +271,8 @@ public static class SpreadsheetUnitCatalog
         SpreadsheetUnitKind.ThermalGradient => ThermalGradientOptions,
         SpreadsheetUnitKind.ThermalExpansion => ThermalExpansionOptions,
         SpreadsheetUnitKind.WarpingConstant => WarpingConstantOptions,
+        SpreadsheetUnitKind.MomentPerLength => MomentPerLengthOptions,
+        SpreadsheetUnitKind.SurfacePressure => SurfacePressureOptions,
         _ => [],
     };
 
@@ -305,6 +334,21 @@ public static class SpreadsheetUnitCatalog
                 AreaUnit.SquareFoot => MatchCode(WarpingConstantOptions, "ft6"),
                 AreaUnit.SquareMillimeter => MatchCode(WarpingConstantOptions, "mm6"),
                 _ => MatchCode(WarpingConstantOptions, "m6"),
+            },
+            SpreadsheetUnitKind.MomentPerLength => unitSystem.Moment switch
+            {
+                MomentUnit.KipFoot => MatchCode(MomentPerLengthOptions, "kip-ft/ft"),
+                MomentUnit.KipInch => MatchCode(MomentPerLengthOptions, "kip-in/in"),
+                MomentUnit.PoundFoot => MatchCode(MomentPerLengthOptions, "lb-ft/ft"),
+                MomentUnit.KilonewtonMeter => MatchCode(MomentPerLengthOptions, "kN-m/m"),
+                MomentUnit.NewtonMillimeter => MatchCode(MomentPerLengthOptions, "N-mm/mm"),
+                _ => MatchCode(MomentPerLengthOptions, "N-m/m"),
+            },
+            SpreadsheetUnitKind.SurfacePressure => unitSystem.Force switch
+            {
+                ForceUnit.Kip or ForceUnit.PoundForce => MatchCode(SurfacePressureOptions, "psf"),
+                ForceUnit.Kilonewton => MatchCode(SurfacePressureOptions, "kPa"),
+                _ => MatchCode(SurfacePressureOptions, "Pa"),
             },
             _ => DimensionlessOption,
         };

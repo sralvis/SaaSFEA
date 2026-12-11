@@ -93,6 +93,19 @@ button, input, select, textarea {
     color: var(--ez-bg-primary);
 }
 
+.ez-btn-danger {
+    background-color: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #fca5a5;
+    font-weight: 600;
+}
+
+.ez-btn-danger:hover:not(:disabled) {
+    background-color: rgba(239, 68, 68, 0.28);
+    border-color: var(--ez-danger);
+    color: #fee2e2;
+}
+
 .ez-btn-ghost {
     background-color: transparent;
     border-color: transparent;

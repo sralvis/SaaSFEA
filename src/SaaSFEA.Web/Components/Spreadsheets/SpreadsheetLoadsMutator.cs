@@ -767,13 +767,235 @@ public static class SpreadsheetLoadsMutator
             }
         }
 
+        var area = model.AreaPressureLoads.ToBuilder();
+        foreach ((string id, AreaPressureLoad al) in model.AreaPressureLoads)
+        {
+            string cId = MapCaseId(al.LoadCaseId, renameMap);
+            if (!string.Equals(cId, al.LoadCaseId, StringComparison.Ordinal))
+            {
+                area[id] = CloneAreaLoadWithCase(al, cId);
+            }
+        }
+
         return model with
         {
             NodalLoads = nodal.ToImmutable(),
             MemberDistributedLoads = dist.ToImmutable(),
             MemberPointLoads = point.ToImmutable(),
             MemberThermalLoads = thermal.ToImmutable(),
+            AreaPressureLoads = area.ToImmutable(),
             LoadCombinations = combos.ToImmutable(),
         };
     }
+
+    /// <summary>Applies a batch edit request to the Area Pressure Loads table.</summary>
+    public static (StructuralModel Model, SpreadsheetBatchEditResult Result) ApplyAreaPressureLoadsBatch(
+        StructuralModel model,
+        IReadOnlyList<AreaPressureLoad> orderedRows,
+        SpreadsheetBatchEditRequest request)
+    {
+        var cellErrors = new Dictionary<(int, string), string>();
+        string defCase = model.LoadCases.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "DL";
+        string defShell = model.Shells.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "S1";
+
+        var rowsByIndex = SpreadsheetStructureMutator.InitWorkingRows(orderedRows, l => l.Id, "AL-", (_, id) =>
+            AreaPressureLoad.Uniform(id, defCase, defShell, AreaLoadDirection.GlobalY, Stress.Zero),
+            request, allowAdd: true, cellErrors);
+
+        var writes = new List<(string Key, AreaPressureLoad Value)>();
+        var removals = new List<string>();
+        var renameMap = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (IGrouping<int, SpreadsheetCellEdit> group in request.Edits.GroupBy(e => e.RowIndex))
+        {
+            int rIdx = group.Key;
+            if (!rowsByIndex.TryGetValue(rIdx, out SpreadsheetStructureMutator.WorkingRow<AreaPressureLoad>? entry))
+            {
+                continue;
+            }
+
+            AreaPressureLoad cur = entry.Row;
+            string id = entry.ResolvedId;
+            string caseId = cur.LoadCaseId;
+            string shellId = cur.ShellId;
+            AreaLoadDirection dir = cur.Direction;
+            AreaPressureDistribution dist = cur.Distribution;
+            double pressurePa = cur.Pressure.Pascals;
+            double refElevM = cur.ReferenceElevation.Meters;
+            double gradientNPerM3 = cur.PressureGradientNewtonsPerCubicMeter;
+            HydrostaticAxis elevAxis = cur.ElevationAxis;
+            bool clampZero = cur.ClampNegativeToZero;
+            IReadOnlyList<Stress>? nodalPressures = cur.NodalPressures;
+            bool valid = true;
+
+            foreach (SpreadsheetCellEdit edit in group)
+            {
+                switch (edit.ColumnKey)
+                {
+                    case "LoadCaseId":
+                        if (string.IsNullOrWhiteSpace(edit.RawText))
+                        {
+                            cellErrors[(rIdx, "LoadCaseId")] = "Load Case ID cannot be blank.";
+                            valid = false;
+                        }
+                        else
+                        {
+                            caseId = edit.RawText.Trim();
+                        }
+
+                        break;
+
+                    case "ShellId":
+                        if (string.IsNullOrWhiteSpace(edit.RawText))
+                        {
+                            cellErrors[(rIdx, "ShellId")] = "Target Shell ID cannot be blank.";
+                            valid = false;
+                        }
+                        else
+                        {
+                            shellId = edit.RawText.Trim();
+                        }
+
+                        break;
+
+                    case "Direction":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out AreaLoadDirection d))
+                        {
+                            dir = d;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "Direction")] = $"Invalid direction '{edit.RawText}'.";
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "Distribution":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out AreaPressureDistribution dst))
+                        {
+                            dist = dst;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "Distribution")] = $"Invalid distribution '{edit.RawText}'.";
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "Pressure":
+                        if (SpreadsheetStructureMutator.TryParseFiniteSi(edit, out double vP, out string? eP))
+                        {
+                            pressurePa = vP;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "Pressure")] = eP!;
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "ReferenceElevation":
+                        if (SpreadsheetStructureMutator.TryParseFiniteSi(edit, out double vEl, out string? eEl))
+                        {
+                            refElevM = vEl;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "ReferenceElevation")] = eEl!;
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "PressureGradient":
+                        if (SpreadsheetStructureMutator.TryParseFiniteSi(edit, out double vGr, out string? eGr))
+                        {
+                            gradientNPerM3 = vGr;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "PressureGradient")] = eGr!;
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "ElevationAxis":
+                        if (Enum.TryParse(edit.RawText.Trim(), ignoreCase: true, out HydrostaticAxis ax))
+                        {
+                            elevAxis = ax;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "ElevationAxis")] = $"Invalid axis '{edit.RawText}'.";
+                            valid = false;
+                        }
+
+                        break;
+
+                    case "ClampNegativeToZero":
+                        if (SpreadsheetStructureMutator.TryParseBoolCell(edit, out bool bCl, out string? eCl))
+                        {
+                            clampZero = bCl;
+                        }
+                        else
+                        {
+                            cellErrors[(rIdx, "ClampNegativeToZero")] = eCl!;
+                            valid = false;
+                        }
+
+                        break;
+                }
+            }
+
+            if (!valid)
+            {
+                continue;
+            }
+
+            AreaPressureLoad updated = dist switch
+            {
+                AreaPressureDistribution.Hydrostatic => AreaPressureLoad.Hydrostatic(
+                    id,
+                    caseId,
+                    shellId,
+                    dir,
+                    Length.FromMeters(refElevM),
+                    gradientNPerM3,
+                    Stress.FromPascals(pressurePa),
+                    elevAxis,
+                    clampZero),
+                AreaPressureDistribution.NodalVarying => AreaPressureLoad.NodalVarying(
+                    id,
+                    caseId,
+                    shellId,
+                    dir,
+                    nodalPressures is { Count: >= 3 }
+                        ? nodalPressures
+                        : Enumerable.Repeat(
+                            Stress.FromPascals(pressurePa),
+                            model.Shells.TryGetValue(shellId, out ShellElement? sh) ? sh.NodeIds.Count : 4).ToList()),
+                _ => AreaPressureLoad.Uniform(id, caseId, shellId, dir, Stress.FromPascals(pressurePa)),
+            };
+
+            SpreadsheetStructureMutator.StageRowUpdate(entry, id, updated, writes, removals, renameMap);
+        }
+
+        return (model with { AreaPressureLoads = SpreadsheetStructureMutator.ApplyDictionaryChanges(model.AreaPressureLoads, removals, writes) },
+            SpreadsheetStructureMutator.BuildResult(cellErrors));
+    }
+
+    private static AreaPressureLoad CloneAreaLoadWithCase(AreaPressureLoad al, string newCaseId) =>
+        al.Distribution switch
+        {
+            AreaPressureDistribution.Hydrostatic => AreaPressureLoad.Hydrostatic(
+                al.Id, newCaseId, al.ShellId, al.Direction, al.ReferenceElevation,
+                al.PressureGradientNewtonsPerCubicMeter, al.Pressure, al.ElevationAxis, al.ClampNegativeToZero),
+            AreaPressureDistribution.NodalVarying => AreaPressureLoad.NodalVarying(
+                al.Id, newCaseId, al.ShellId, al.Direction, al.NodalPressures ?? []),
+            _ => AreaPressureLoad.Uniform(al.Id, newCaseId, al.ShellId, al.Direction, al.Pressure),
+        };
 }

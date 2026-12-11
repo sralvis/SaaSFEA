@@ -98,7 +98,23 @@ public static class NonlinearStaticSolver
     /// <returns>A <see cref="NonlinearAnalysisResult"/> with convergence telemetry and recovered responses.</returns>
     public static NonlinearAnalysisResult Solve(
         StructuralModel model,
-        NonlinearSolverOptions? options = null)
+        NonlinearSolverOptions? options = null) =>
+        Solve(model, options, progressCallback: null, CancellationToken.None);
+
+    /// <summary>
+    /// Solves all load cases and load combinations in <paramref name="model"/> using iterative
+    /// nonlinear analysis, reporting per-iteration convergence telemetry and honoring cancellation.
+    /// </summary>
+    /// <param name="model">The structural model to analyze.</param>
+    /// <param name="options">Optional nonlinear solver options.</param>
+    /// <param name="progressCallback">Optional callback invoked after each nonlinear iteration.</param>
+    /// <param name="cancellationToken">Token monitored between iterations and load cases.</param>
+    /// <returns>Validation, convergence history, active member/spring flags, and recovered responses.</returns>
+    public static NonlinearAnalysisResult Solve(
+        StructuralModel model,
+        NonlinearSolverOptions? options,
+        Action<NonlinearProgressReport>? progressCallback,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         options ??= NonlinearSolverOptions.Default;
@@ -271,9 +287,14 @@ public static class NonlinearStaticSolver
         // 6. Solve each primary load case.
         var loadCaseResults = new Dictionary<string, NonlinearLoadCaseResult>(model.LoadCases.Count, StringComparer.Ordinal);
         bool allSucceeded = true;
+        int totalCases = model.LoadCases.Count + model.LoadCombinations.Count;
+        int caseIndex = 0;
 
         foreach (LoadCase lc in model.LoadCases.Values.OrderBy(c => c.Id, StringComparer.Ordinal))
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            caseIndex++;
+
             NonlinearLoadCaseResult res = SolveSingleCase(
                 lc.Id,
                 [new LoadCaseFactor(lc.Id, 1.0)],
@@ -290,7 +311,12 @@ public static class NonlinearStaticSolver
                 distLoadsByCaseMember,
                 thermalLoadsByCaseMember,
                 areaLoadsByCaseShell,
-                options);
+                options,
+                caseIndex,
+                totalCases,
+                isCombination: false,
+                progressCallback,
+                cancellationToken);
 
             loadCaseResults[lc.Id] = res;
             if (!res.IsSuccess)
@@ -303,6 +329,9 @@ public static class NonlinearStaticSolver
         var comboResults = new Dictionary<string, NonlinearLoadCaseResult>(model.LoadCombinations.Count, StringComparer.Ordinal);
         foreach (LoadCombination combo in model.LoadCombinations.Values.OrderBy(c => c.Id, StringComparer.Ordinal))
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            caseIndex++;
+
             NonlinearLoadCaseResult res = SolveSingleCase(
                 combo.Id,
                 combo.Factors,
@@ -319,7 +348,12 @@ public static class NonlinearStaticSolver
                 distLoadsByCaseMember,
                 thermalLoadsByCaseMember,
                 areaLoadsByCaseShell,
-                options);
+                options,
+                caseIndex,
+                totalCases,
+                isCombination: true,
+                progressCallback,
+                cancellationToken);
 
             comboResults[combo.Id] = res;
             if (!res.IsSuccess)
@@ -351,7 +385,12 @@ public static class NonlinearStaticSolver
         Dictionary<(string, string), List<MemberDistributedLoad>> distLoadsByCaseMember,
         Dictionary<(string, string), List<MemberThermalLoad>> thermalLoadsByCaseMember,
         Dictionary<(string, string), List<AreaPressureLoad>> areaLoadsByCaseShell,
-        NonlinearSolverOptions options)
+        NonlinearSolverOptions options,
+        int caseIndex,
+        int totalCases,
+        bool isCombination,
+        Action<NonlinearProgressReport>? progressCallback,
+        CancellationToken cancellationToken)
     {
         int fullDofCount = orderedNodes.Count * 6;
         int reducedDofCount = constraintMap.ReducedDofCount;
@@ -571,6 +610,7 @@ public static class NonlinearStaticSolver
 
         for (int iter = 1; iter <= options.MaxIterations; iter++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Array.Copy(fullDisp, prevFullDisp, fullDofCount);
             Array.Copy(axialForces, prevAxialForces, memberCount);
             Array.Clear(reducedRhs);
@@ -857,6 +897,7 @@ public static class NonlinearStaticSolver
             history.Add(new NonlinearIterationRecord(iter, lastRelDisp, lastRelAxial, statusChanges));
 
             // Check convergence.
+            bool iterConverged = false;
             if (statusChanges == 0)
             {
                 bool pDeltaNeeded = options.EnablePDelta && maxAxialMag > 0.0;
@@ -864,11 +905,29 @@ public static class NonlinearStaticSolver
                     (iter == 1 && !pDeltaNeeded) ||
                     (iter >= 2 && lastRelDisp <= options.DisplacementTolerance && lastRelAxial <= options.AxialForceTolerance))
                 {
+                    iterConverged = true;
                     converged = true;
-                    break;
                 }
             }
-            else
+
+            progressCallback?.Invoke(new NonlinearProgressReport(
+                caseIndex,
+                totalCases,
+                caseId,
+                isCombination,
+                iter,
+                options.MaxIterations,
+                lastRelDisp,
+                lastRelAxial,
+                statusChanges,
+                iterConverged));
+
+            if (iterConverged)
+            {
+                break;
+            }
+
+            if (statusChanges != 0)
             {
                 // Apply status updates with oscillation guard: if flipping all candidates produces a previously
                 // visited state, flip only the single candidate with largest violation magnitude.

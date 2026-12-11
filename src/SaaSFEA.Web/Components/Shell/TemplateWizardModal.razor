@@ -28,7 +28,7 @@
                         <input type="number" step="0.5" min="0.1" class="ez-input ez-mono" @bind="_spanLength" />
                     </label>
 
-                    @if (_selectedKind != StructuralTemplateKind.Beam2D)
+                    @if (_selectedKind != StructuralTemplateKind.Beam2D && _selectedKind != StructuralTemplateKind.PlateSlab3D)
                     {
                         <label class="ez-field">
                             <span>@(_selectedKind == StructuralTemplateKind.Truss2D ? "Truss Depth" : "Story Height") (@State.ActiveUnits.LengthSymbol)</span>
@@ -37,8 +37,8 @@
                     }
 
                     <label class="ez-field">
-                        <span>@(_selectedKind == StructuralTemplateKind.Truss2D ? "Panels (even)" : "Spans / Bays along X")</span>
-                        <input type="number" min="1" max="12" class="ez-input ez-mono" @bind="_baysX" />
+                        <span>@(_selectedKind == StructuralTemplateKind.Truss2D ? "Panels (even)" : _selectedKind == StructuralTemplateKind.PlateSlab3D ? "Mesh Divisions along X" : "Spans / Bays along X")</span>
+                        <input type="number" min="1" max="@(_selectedKind == StructuralTemplateKind.PlateSlab3D ? 24 : 12)" class="ez-input ez-mono" @bind="_baysX" />
                     </label>
 
                     @if (_selectedKind == StructuralTemplateKind.PortalFrame2D || _selectedKind == StructuralTemplateKind.SpaceFrame3D)
@@ -49,19 +49,41 @@
                         </label>
                     }
 
-                    @if (_selectedKind == StructuralTemplateKind.SpaceFrame3D)
+                    @if (_selectedKind == StructuralTemplateKind.SpaceFrame3D || _selectedKind == StructuralTemplateKind.PlateSlab3D)
                     {
                         <label class="ez-field">
-                            <span>Bays along Z</span>
-                            <input type="number" min="1" max="6" class="ez-input ez-mono" @bind="_baysZ" />
+                            <span>@(_selectedKind == StructuralTemplateKind.PlateSlab3D ? "Mesh Divisions along Z" : "Bays along Z")</span>
+                            <input type="number" min="1" max="@(_selectedKind == StructuralTemplateKind.PlateSlab3D ? 24 : 6)" class="ez-input ez-mono" @bind="_baysZ" />
                         </label>
                         <label class="ez-field">
-                            <span>Bay Width Z (@State.ActiveUnits.LengthSymbol)</span>
+                            <span>@(_selectedKind == StructuralTemplateKind.PlateSlab3D ? "Slab Width Z" : "Bay Width Z") (@State.ActiveUnits.LengthSymbol)</span>
                             <input type="number" step="0.5" min="0.1" class="ez-input ez-mono" @bind="_bayWidthZ" />
                         </label>
                     }
 
-                    @if (_selectedKind == StructuralTemplateKind.Truss2D)
+                    @if (_selectedKind == StructuralTemplateKind.PlateSlab3D)
+                    {
+                        <label class="ez-field">
+                            <span>Slab Thickness (@State.ActiveUnits.LengthSymbol)</span>
+                            <input type="number" step="0.05" min="0.01" class="ez-input ez-mono" @bind="_shellThickness" />
+                        </label>
+                        <label class="ez-field">
+                            <span>Dead Area Pressure (@PressureSymbol())</span>
+                            <input type="number" step="1" min="0" class="ez-input ez-mono" @bind="_deadPressure" />
+                        </label>
+                        <label class="ez-field">
+                            <span>Live Area Pressure (@PressureSymbol())</span>
+                            <input type="number" step="1" min="0" class="ez-input ez-mono" @bind="_livePressure" />
+                        </label>
+                        <label class="ez-field">
+                            <span>Perimeter Edge Support</span>
+                            <select class="ez-select" @bind="_fixedBaseStr">
+                                <option value="true">Fixed (Dx, Dy, Dz, Rx, Ry, Rz)</option>
+                                <option value="false">Pinned (Dx, Dy, Dz)</option>
+                            </select>
+                        </label>
+                    }
+                    else if (_selectedKind == StructuralTemplateKind.Truss2D)
                     {
                         <label class="ez-field">
                             <span>Top Chord Point Load (@State.ActiveUnits.ForceSymbol)</span>
@@ -121,6 +143,7 @@
         (StructuralTemplateKind.Truss2D, "2D Truss", "2D XY"),
         (StructuralTemplateKind.PortalFrame2D, "2D Portal Frame", "2D XY"),
         (StructuralTemplateKind.SpaceFrame3D, "3D Space Frame", "3D"),
+        (StructuralTemplateKind.PlateSlab3D, "3D Plate Slab", "3D SHELL"),
     ];
 
     private StructuralTemplateKind _selectedKind = StructuralTemplateKind.Beam2D;
@@ -134,6 +157,9 @@
     private double _liveUdl = 1.8;
     private double _windForce = 8.0;
     private double _trussNodalLoad = 12.0;
+    private double _shellThickness = 0.67;
+    private double _deadPressure = 85.0;
+    private double _livePressure = 50.0;
     private string _fixedBaseStr = "true";
 
     /// <summary>Gets or sets whether the modal is open.</summary>
@@ -163,13 +189,17 @@
         _spanLength = Math.Round(u.ToDisplay(Length.FromFeet(kind == StructuralTemplateKind.Truss2D ? 48.0 : 24.0)), 2);
         _bayWidthZ = Math.Round(u.ToDisplay(Length.FromFeet(20.0)), 2);
         _height = Math.Round(u.ToDisplay(Length.FromFeet(kind == StructuralTemplateKind.Truss2D ? 8.0 : 14.0)), 2);
-        _baysX = kind == StructuralTemplateKind.Truss2D ? 4 : (kind == StructuralTemplateKind.PortalFrame2D ? 1 : 2);
-        _baysZ = 1;
+        _baysX = kind == StructuralTemplateKind.PlateSlab3D ? 6 : (kind == StructuralTemplateKind.Truss2D ? 4 : (kind == StructuralTemplateKind.PortalFrame2D ? 1 : 2));
+        _baysZ = kind == StructuralTemplateKind.PlateSlab3D ? 4 : 1;
         _storiesY = 1;
         _deadUdl = Math.Round(u.ToDisplay(DistributedLoad.FromKipsPerFoot(1.2)), 2);
         _liveUdl = Math.Round(u.ToDisplay(DistributedLoad.FromKipsPerFoot(1.8)), 2);
         _windForce = Math.Round(u.ToDisplay(Force.FromKips(8.0)), 2);
         _trussNodalLoad = Math.Round(u.ToDisplay(Force.FromKips(12.0)), 2);
+        _shellThickness = Math.Round(u.ToDisplay(Length.FromInches(8.0)), 3);
+        _deadPressure = IsMetricPressure() ? Math.Round(Stress.FromPsf(85.0).To(StressUnit.Kilopascal), 2) : 85.0;
+        _livePressure = IsMetricPressure() ? Math.Round(Stress.FromPsf(50.0).To(StressUnit.Kilopascal), 2) : 50.0;
+        _fixedBaseStr = kind == StructuralTemplateKind.PlateSlab3D ? "false" : "true";
     }
 
     private void GenerateTemplate()
@@ -188,6 +218,15 @@
             LiveUniformLoad = u.DistributedLoadFromDisplay(Math.Max(0.0, _liveUdl)),
             LateralWindForce = u.ForceFromDisplay(Math.Max(0.0, _windForce)),
             TrussNodalLoad = u.ForceFromDisplay(Math.Max(0.0, _trussNodalLoad)),
+            ShellThickness = u.LengthFromDisplay(Math.Max(0.005, _shellThickness)),
+            MeshDivisionsX = Math.Clamp(_baysX, 1, 24),
+            MeshDivisionsZ = Math.Clamp(_baysZ, 1, 24),
+            SurfaceDeadPressure = IsMetricPressure()
+                ? Stress.FromKilopascals(Math.Max(0.0, _deadPressure))
+                : Stress.FromPsf(Math.Max(0.0, _deadPressure)),
+            SurfaceLivePressure = IsMetricPressure()
+                ? Stress.FromKilopascals(Math.Max(0.0, _livePressure))
+                : Stress.FromPsf(Math.Max(0.0, _livePressure)),
             FixedBase = string.Equals(_fixedBaseStr, "true", StringComparison.OrdinalIgnoreCase),
             UnitPreset = u.Preset,
         };
@@ -195,6 +234,10 @@
         State.ApplyTemplate(parameters);
         _ = Close();
     }
+
+    private bool IsMetricPressure() => State.ActiveUnits.Force == ForceUnit.Kilonewton || State.ActiveUnits.Force == ForceUnit.Newton;
+
+    private string PressureSymbol() => IsMetricPressure() ? "kPa" : "psf";
 
     private void CreateBlank()
     {

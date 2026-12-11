@@ -23,6 +23,18 @@
                         @onclick="() => _memberSubTab = MemberSubTab.EndReleases">
                     End Releases (@State.CurrentModel.Members.Count)
                 </button>
+                <button type="button"
+                        class="ez-dock-tab @(_memberSubTab == MemberSubTab.Shells ? "active" : "")"
+                        title="Edit plate/shell elements and launch rectangular auto-mesher"
+                        @onclick="() => _memberSubTab = MemberSubTab.Shells">
+                    Plates / Shells (@State.CurrentModel.Shells.Count)
+                </button>
+                <button type="button"
+                        class="ez-dock-tab @(_memberSubTab == MemberSubTab.Diaphragms ? "active" : "")"
+                        title="Edit master-slave rigid floor diaphragms"
+                        @onclick="() => _memberSubTab = MemberSubTab.Diaphragms">
+                    Rigid Diaphragms (@State.CurrentModel.RigidDiaphragms.Count)
+                </button>
             }
             else if (State.ActiveStep == WorkflowStepId.LoadsAndCombos)
             {
@@ -43,6 +55,12 @@
                         title="Edit member distributed, point, and thermal loads"
                         @onclick="() => _loadSubTab = LoadSubTab.MemberDist">
                     Member Loads (@(State.CurrentModel.MemberDistributedLoads.Count + State.CurrentModel.MemberPointLoads.Count + State.CurrentModel.MemberThermalLoads.Count))
+                </button>
+                <button type="button"
+                        class="ez-dock-tab @(_loadSubTab == LoadSubTab.AreaLoads ? "active" : "")"
+                        title="Edit uniform, hydrostatic, and nodal-varying plate/shell surface pressures"
+                        @onclick="() => _loadSubTab = LoadSubTab.AreaLoads">
+                    Area Loads (@State.CurrentModel.AreaPressureLoads.Count)
                 </button>
                 <button type="button"
                         class="ez-dock-tab @(_loadSubTab == LoadSubTab.Combos ? "active" : "")"
@@ -70,6 +88,24 @@
                         title="Inspect member axial, shear, torsion, bending envelopes and evaluation stations"
                         @onclick="() => _resultSubTab = ResultSubTab.MemberForces">
                     Member Forces
+                </button>
+                <button type="button"
+                        class="ez-dock-tab @(_resultSubTab == ResultSubTab.ShellStresses ? "active" : "")"
+                        title="Inspect recovered shell Von Mises stresses and bending moments (Mx, My, Mxy, M1)"
+                        @onclick="() => _resultSubTab = ResultSubTab.ShellStresses">
+                    Shell Stresses (@(State.GetActiveResultCase()?.ShellResults.Count ?? 0))
+                </button>
+                <button type="button"
+                        class="ez-dock-tab @(_resultSubTab == ResultSubTab.ModalModes ? "active" : "")"
+                        title="Inspect natural vibration frequencies, periods, and mass participation ratios"
+                        @onclick="() => _resultSubTab = ResultSubTab.ModalModes">
+                    Modal Modes (@(State.ModalResult?.Modes.Count ?? 0))
+                </button>
+                <button type="button"
+                        class="ez-dock-tab @(_resultSubTab == ResultSubTab.BucklingModes ? "active" : "")"
+                        title="Inspect linear elastic buckling load factors"
+                        @onclick="() => _resultSubTab = ResultSubTab.BucklingModes">
+                    Buckling (@(State.BucklingResult?.Modes.Count ?? 0))
                 </button>
             }
         </div>
@@ -177,9 +213,17 @@
                     {
                         <MembersSpreadsheet />
                     }
-                    else
+                    else if (_memberSubTab == MemberSubTab.EndReleases)
                     {
                         <EndReleasesSpreadsheet />
+                    }
+                    else if (_memberSubTab == MemberSubTab.Shells)
+                    {
+                        <ShellsSpreadsheet />
+                    }
+                    else
+                    {
+                        <RigidDiaphragmsSpreadsheet />
                     }
                     break;
 
@@ -196,6 +240,10 @@
                     {
                         <MemberLoadsSpreadsheet />
                     }
+                    else if (_loadSubTab == LoadSubTab.AreaLoads)
+                    {
+                        <AreaLoadsSpreadsheet />
+                    }
                     else
                     {
                         <LoadCombinationsSpreadsheet />
@@ -203,74 +251,31 @@
                     break;
 
                 case WorkflowStepId.Analyze:
-                    <div class="ez-inspector-form">
-                        <div class="ez-panel-toolbar">
-                            <span class="ez-panel-hint">
-                                Model Validation:
-                                @if (State.ValidationResult.IsValid)
-                                {
-                                    <strong style="color: var(--ez-success);">Passed (0 errors, @State.ValidationResult.Warnings.Count warning(s))</strong>
-                                }
-                                else
-                                {
-                                    <strong style="color: var(--ez-danger);">@State.ValidationResult.Errors.Count error(s)</strong>
-                                }
-                            </span>
-                            <button type="button"
-                                    class="ez-btn ez-btn-primary"
-                                    title="Validate referential integrity and run the pure-C# CSR sparse linear static solver"
-                                    @onclick="() => State.RunAnalysis()">
-                                ▶ Run CSR Linear Static Solver
-                            </button>
-                        </div>
-                        @if (State.ValidationResult.Issues.Count > 0)
-                        {
-                            <div class="ez-table-wrap">
-                                <table class="ez-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Severity</th>
-                                            <th>Code</th>
-                                            <th>Entity</th>
-                                            <th>Diagnostic Message</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach (ModelValidationIssue issue in State.ValidationResult.Issues)
-                                        {
-                                            <tr>
-                                                <td>
-                                                    <span class="ez-badge @(issue.Severity == ValidationSeverity.Error ? "ez-badge-danger" : "ez-badge-warning")">
-                                                        @issue.Severity
-                                                    </span>
-                                                </td>
-                                                <td class="ez-mono">@issue.Code</td>
-                                                <td class="ez-mono">@(issue.EntityId ?? "—")</td>
-                                                <td>@issue.Message</td>
-                                            </tr>
-                                        }
-                                    </tbody>
-                                </table>
-                            </div>
-                        }
-                        else if (State.AnalysisResult is { IsSuccess: true } ar)
-                        {
-                            <div class="ez-unit-summary">
-                                <span>Solver Metrics:</span>
-                                <code>RCM Bandwidth: @ar.OriginalBandwidth → @ar.ReorderedBandwidth</code>
-                                <code>L Non-Zeros: @ar.FactorNonZeroCount</code>
-                                <code>Solved Cases: @ar.LoadCaseResults.Count</code>
-                                <code>Combinations: @ar.LoadCombinationResults.Count</code>
-                            </div>
-                        }
-                    </div>
+                    <AnalyzePanel />
                     break;
 
                 case WorkflowStepId.Results:
-                    @if (State.AnalysisResult is null || !State.AnalysisResult.IsSuccess)
+                    @if (!State.HasAnyAnalysisResult)
                     {
                         <div class="ez-empty-inline">
                             <span>No solved results yet. Click <strong>▶ Run Analysis</strong> in the top toolbar to solve.</span>
+                        </div>
+                    }
+                    else if (_resultSubTab == ResultSubTab.ModalModes)
+                    {
+                        <ModalShapesSpreadsheet Result="State.ModalResult" />
+                    }
+                    else if (_resultSubTab == ResultSubTab.BucklingModes)
+                    {
+                        <BucklingModesSpreadsheet Result="State.BucklingResult" />
+                    }
+                    else if (State.AnalysisResult is null || !State.AnalysisResult.IsSuccess)
+                    {
+                        <div class="ez-empty-inline">
+                            <span>
+                                Static load-case displacements and stresses are not populated for the active solver run.
+                                Select <strong>Modal Modes</strong> or <strong>Buckling</strong> above, or run Static / P-Delta in Step 8.
+                            </span>
                         </div>
                     }
                     else
@@ -311,9 +316,13 @@
                             {
                                 <SupportReactionsSpreadsheet Result="res" />
                             }
-                            else
+                            else if (_resultSubTab == ResultSubTab.MemberForces)
                             {
                                 <MemberForcesSpreadsheet Result="res" />
+                            }
+                            else
+                            {
+                                <ShellStressesSpreadsheet Result="res" />
                             }
                         }
                     }
@@ -333,9 +342,9 @@
 </section>
 
 @code {
-    private enum MemberSubTab { Members, EndReleases }
-    private enum LoadSubTab { Cases, Nodal, MemberDist, Combos }
-    private enum ResultSubTab { Displacements, Reactions, MemberForces }
+    private enum MemberSubTab { Members, EndReleases, Shells, Diaphragms }
+    private enum LoadSubTab { Cases, Nodal, MemberDist, AreaLoads, Combos }
+    private enum ResultSubTab { Displacements, Reactions, MemberForces, ShellStresses, ModalModes, BucklingModes }
 
     private MemberSubTab _memberSubTab = MemberSubTab.Members;
     private LoadSubTab _loadSubTab = LoadSubTab.Cases;

@@ -65,6 +65,9 @@ public static class ModelSerializationService
                 SpringKrxNmPerRad = s.SpringKrxNewtonMetersPerRad,
                 SpringKryNmPerRad = s.SpringKryNewtonMetersPerRad,
                 SpringKrzNmPerRad = s.SpringKrzNewtonMetersPerRad,
+                SpringKxBehavior = s.SpringKxBehavior,
+                SpringKyBehavior = s.SpringKyBehavior,
+                SpringKzBehavior = s.SpringKzBehavior,
             }).ToList(),
             Members = m.Members.Values.OrderBy(mem => mem.Id, StringComparer.Ordinal).Select(mem => new MemberDto
             {
@@ -141,6 +144,41 @@ public static class ModelSerializationService
                 CombinationType = c.CombinationType,
                 Factors = c.Factors.Select(f => new LoadCaseFactorDto { LoadCaseId = f.LoadCaseId, Factor = f.Factor }).ToList(),
             }).ToList(),
+            Shells = m.Shells.Values.OrderBy(sh => sh.Id, StringComparer.Ordinal).Select(sh => new ShellDto
+            {
+                Id = sh.Id,
+                NodeIds = [.. sh.NodeIds],
+                MaterialId = sh.MaterialId,
+                ThicknessMeters = sh.Thickness.Meters,
+                ElementType = sh.ElementType,
+                Behavior = sh.Behavior,
+                ShearCorrectionFactor = sh.ShearCorrectionFactor,
+                DrillingStiffnessFactor = sh.DrillingStiffnessFactor,
+                MaterialAngleRadians = sh.MaterialAngle.Radians,
+                Label = sh.Label,
+            }).ToList(),
+            AreaPressureLoads = m.AreaPressureLoads.Values.OrderBy(al => al.Id, StringComparer.Ordinal).Select(al => new AreaPressureLoadDto
+            {
+                Id = al.Id,
+                LoadCaseId = al.LoadCaseId,
+                ShellId = al.ShellId,
+                Direction = al.Direction,
+                Distribution = al.Distribution,
+                PressurePascals = al.Pressure.Pascals,
+                ReferenceElevationMeters = al.ReferenceElevation.Meters,
+                PressureGradientNPerM3 = al.PressureGradientNewtonsPerCubicMeter,
+                ElevationAxis = al.ElevationAxis,
+                ClampNegativeToZero = al.ClampNegativeToZero,
+                NodalPressuresPascals = al.NodalPressures?.Select(p => p.Pascals).ToList(),
+            }).ToList(),
+            RigidDiaphragms = m.RigidDiaphragms.Values.OrderBy(rd => rd.Id, StringComparer.Ordinal).Select(rd => new RigidDiaphragmDto
+            {
+                Id = rd.Id,
+                MasterNodeId = rd.MasterNodeId,
+                SlaveNodeIds = rd.SlaveNodeIds.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+                Plane = rd.Plane,
+                Label = rd.Label,
+            }).ToList(),
         };
 
         return JsonSerializer.Serialize(doc, JsonOptions);
@@ -159,6 +197,7 @@ public static class ModelSerializationService
                               doc.Schema.StartsWith("sfea-", StringComparison.OrdinalIgnoreCase);
         bool hasStructuralContent = doc.Nodes is not null ||
                                     doc.Members is not null ||
+                                    doc.Shells is not null ||
                                     doc.Materials is not null ||
                                     doc.CrossSections is not null;
         if (!hasKnownSchema && !hasStructuralContent)
@@ -202,7 +241,12 @@ public static class ModelSerializationService
                 sup.RestrainDx, sup.RestrainDy, sup.RestrainDz,
                 sup.RestrainRx, sup.RestrainRy, sup.RestrainRz,
                 sup.SpringKxNPerM, sup.SpringKyNPerM, sup.SpringKzNPerM,
-                sup.SpringKrxNmPerRad, sup.SpringKryNmPerRad, sup.SpringKrzNmPerRad));
+                sup.SpringKrxNmPerRad, sup.SpringKryNmPerRad, sup.SpringKrzNmPerRad)
+            {
+                SpringKxBehavior = sup.SpringKxBehavior,
+                SpringKyBehavior = sup.SpringKyBehavior,
+                SpringKzBehavior = sup.SpringKzBehavior,
+            });
         }
 
         foreach (MemberDto mem in doc.Members ?? [])
@@ -261,6 +305,61 @@ public static class ModelSerializationService
         {
             var factors = (c.Factors ?? []).Select(f => new LoadCaseFactor(f.LoadCaseId, f.Factor));
             model = model.WithLoadCombination(new LoadCombination(c.Id, c.Name, c.CombinationType, factors));
+        }
+
+        foreach (ShellDto sh in doc.Shells ?? [])
+        {
+            model = model.WithShell(new ShellElement(
+                sh.Id,
+                sh.NodeIds ?? [],
+                sh.MaterialId,
+                Length.FromMeters(sh.ThicknessMeters),
+                sh.ElementType,
+                sh.Behavior,
+                sh.ShearCorrectionFactor,
+                sh.DrillingStiffnessFactor,
+                Angle.FromRadians(sh.MaterialAngleRadians),
+                sh.Label));
+        }
+
+        foreach (AreaPressureLoadDto al in doc.AreaPressureLoads ?? [])
+        {
+            AreaPressureLoad load = al.Distribution switch
+            {
+                AreaPressureDistribution.Hydrostatic => AreaPressureLoad.Hydrostatic(
+                    al.Id,
+                    al.LoadCaseId,
+                    al.ShellId,
+                    al.Direction,
+                    Length.FromMeters(al.ReferenceElevationMeters),
+                    al.PressureGradientNPerM3,
+                    Stress.FromPascals(al.PressurePascals),
+                    al.ElevationAxis,
+                    al.ClampNegativeToZero),
+                AreaPressureDistribution.NodalVarying => AreaPressureLoad.NodalVarying(
+                    al.Id,
+                    al.LoadCaseId,
+                    al.ShellId,
+                    al.Direction,
+                    (al.NodalPressuresPascals ?? []).Select(Stress.FromPascals).ToList()),
+                _ => AreaPressureLoad.Uniform(
+                    al.Id,
+                    al.LoadCaseId,
+                    al.ShellId,
+                    al.Direction,
+                    Stress.FromPascals(al.PressurePascals)),
+            };
+            model = model.WithAreaPressureLoad(load);
+        }
+
+        foreach (RigidDiaphragmDto rd in doc.RigidDiaphragms ?? [])
+        {
+            model = model.WithRigidDiaphragm(new RigidDiaphragm(
+                rd.Id,
+                rd.MasterNodeId,
+                rd.SlaveNodeIds ?? [],
+                rd.Plane,
+                rd.Label));
         }
 
         return new WorkspaceSnapshot(model, doc.Dimension);
@@ -400,6 +499,9 @@ public static class ModelSerializationService
         public List<MemberDistributedLoadDto>? MemberDistributedLoads { get; set; }
         public List<MemberThermalLoadDto>? MemberThermalLoads { get; set; }
         public List<LoadCombinationDto>? LoadCombinations { get; set; }
+        public List<ShellDto>? Shells { get; set; }
+        public List<AreaPressureLoadDto>? AreaPressureLoads { get; set; }
+        public List<RigidDiaphragmDto>? RigidDiaphragms { get; set; }
     }
 
     private sealed class MetadataDto
@@ -485,6 +587,9 @@ public static class ModelSerializationService
         public double SpringKrxNmPerRad { get; set; }
         public double SpringKryNmPerRad { get; set; }
         public double SpringKrzNmPerRad { get; set; }
+        public TensionCompressionFlag SpringKxBehavior { get; set; }
+        public TensionCompressionFlag SpringKyBehavior { get; set; }
+        public TensionCompressionFlag SpringKzBehavior { get; set; }
     }
 
     private sealed class MemberDto
@@ -573,5 +678,43 @@ public static class ModelSerializationService
     {
         public string LoadCaseId { get; set; } = "";
         public double Factor { get; set; }
+    }
+
+    private sealed class ShellDto
+    {
+        public string Id { get; set; } = "";
+        public List<string>? NodeIds { get; set; }
+        public string MaterialId { get; set; } = "";
+        public double ThicknessMeters { get; set; }
+        public ShellElementType ElementType { get; set; }
+        public ShellBehavior Behavior { get; set; }
+        public double ShearCorrectionFactor { get; set; } = 5.0 / 6.0;
+        public double DrillingStiffnessFactor { get; set; } = 1e-3;
+        public double MaterialAngleRadians { get; set; }
+        public string? Label { get; set; }
+    }
+
+    private sealed class AreaPressureLoadDto
+    {
+        public string Id { get; set; } = "";
+        public string LoadCaseId { get; set; } = "";
+        public string ShellId { get; set; } = "";
+        public AreaLoadDirection Direction { get; set; }
+        public AreaPressureDistribution Distribution { get; set; }
+        public double PressurePascals { get; set; }
+        public double ReferenceElevationMeters { get; set; }
+        public double PressureGradientNPerM3 { get; set; }
+        public HydrostaticAxis ElevationAxis { get; set; } = HydrostaticAxis.GlobalY;
+        public bool ClampNegativeToZero { get; set; } = true;
+        public List<double>? NodalPressuresPascals { get; set; }
+    }
+
+    private sealed class RigidDiaphragmDto
+    {
+        public string Id { get; set; } = "";
+        public string MasterNodeId { get; set; } = "";
+        public List<string>? SlaveNodeIds { get; set; }
+        public DiaphragmPlane Plane { get; set; } = DiaphragmPlane.XZ;
+        public string? Label { get; set; }
     }
 }

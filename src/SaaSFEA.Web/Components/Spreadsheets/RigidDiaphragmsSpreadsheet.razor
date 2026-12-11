@@ -1,0 +1,114 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="RigidDiaphragm"
+                 Title="Rigid Floor Diaphragms"
+                 Description="Master-slave rigid kinematic constraints linking floor nodes in planar translation + out-of-plane torsion (T_D^T * K * T_D)."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="d => d.Id"
+                 Units="State.ActiveUnits"
+                 Validations="Validations"
+                 AddRowLabel="+ Add Diaphragm"
+                 EmptyMessage="No rigid diaphragms defined. Add a floor diaphragm or paste slave node lists."
+                 OnAddRowRequested="AddDiaphragm"
+                 OnDeleteRowsRequested="DeleteDiaphragms"
+                 OnApplyBatchAsync="ApplyBatchAsync" />
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> PlaneOptions =
+        Enum.GetValues<DiaphragmPlane>()
+            .Select(p => new SpreadsheetSelectOption(p.ToString(), p.ToString()))
+            .ToList();
+
+    private IReadOnlyList<RigidDiaphragm> Rows =>
+        State.CurrentModel.RigidDiaphragms.Values.OrderBy(d => d.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> Validations =>
+        SpreadsheetValidationHelper.ForRigidDiaphragms(State.ValidationResult);
+
+    private IReadOnlyList<SpreadsheetColumn<RigidDiaphragm>> Columns =>
+    [
+        new SpreadsheetColumn<RigidDiaphragm>
+        {
+            Key = "Id",
+            Header = "Diaphragm ID",
+            Tooltip = "Unique rigid diaphragm constraint identifier",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "110px",
+            GetText = d => d.Id,
+        },
+        new SpreadsheetColumn<RigidDiaphragm>
+        {
+            Key = "MasterNodeId",
+            Header = "Master Node",
+            Tooltip = "Master kinematic joint ID carrying independent in-plane DOFs",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetNodeOptions,
+            WidthCss = "108px",
+            GetText = d => d.MasterNodeId,
+        },
+        new SpreadsheetColumn<RigidDiaphragm>
+        {
+            Key = "SlaveNodes",
+            Header = "Slave Nodes",
+            Tooltip = "Comma-separated constrained slave joint IDs",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "240px",
+            GetText = d => string.Join(", ", d.SlaveNodeIds.OrderBy(n => n, StringComparer.Ordinal)),
+        },
+        new SpreadsheetColumn<RigidDiaphragm>
+        {
+            Key = "Plane",
+            Header = "Plane",
+            Tooltip = "Constrained in-plane coordinate plane (XZ floor slab, XY, or YZ)",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = PlaneOptions,
+            WidthCss = "84px",
+            GetText = d => d.Plane.ToString(),
+        },
+        new SpreadsheetColumn<RigidDiaphragm>
+        {
+            Key = "Label",
+            Header = "Label",
+            Tooltip = "Optional floor level or diaphragm tag",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "140px",
+            GetText = d => d.Label ?? string.Empty,
+        },
+    ];
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetNodeOptions() =>
+        State.CurrentModel.Nodes.Keys
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .Select(k => new SpreadsheetSelectOption(k, k))
+            .ToList();
+
+    private void AddDiaphragm()
+    {
+        List<string> nodes = State.CurrentModel.Nodes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        string master = State.SelectedNodeId ?? nodes.ElementAtOrDefault(0) ?? "N1";
+        string slave = nodes.FirstOrDefault(n => !string.Equals(n, master, StringComparison.Ordinal)) ?? "N2";
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.RigidDiaphragms.Keys, "DIA-");
+        State.ExecuteCommand(ModelCommands.UpsertRigidDiaphragm(new RigidDiaphragm(id, master, [slave], DiaphragmPlane.XZ)));
+    }
+
+    private void DeleteDiaphragms(IReadOnlyList<RigidDiaphragm> targets)
+    {
+        if (targets.Count == 0) return;
+        State.ExecuteCommand(ModelCommands.DeleteRigidDiaphragms(targets.Select(d => d.Id)));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetStructureMutator.ApplyRigidDiaphragmsBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

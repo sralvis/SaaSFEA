@@ -1,0 +1,171 @@
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="ShellElement"
+                 Title="Plate / Shell Elements"
+                 Description="Mindlin-Reissner Quad4, DKQ Quad4, and DKT Triangle3 finite elements with thickness, constitutive behavior, and automatic nodal stitching."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="s => s.Id"
+                 Units="State.ActiveUnits"
+                 SelectedRowKey="@State.SelectedShellId"
+                 Validations="Validations"
+                 AddRowLabel="+ Add Shell"
+                 EmptyMessage="No plate/shell elements defined yet. Click Auto-Mesh Slab / Wall or + Add Shell."
+                 OnRowActivated="s => State.SelectShell(s.Id)"
+                 OnAddRowRequested="AddShell"
+                 OnDeleteRowsRequested="DeleteShells"
+                 OnApplyBatchAsync="ApplyBatchAsync">
+    <ToolbarPrefix>
+        <button type="button"
+                class="ez-btn ez-btn-xs ez-btn-primary"
+                title="Auto-mesh a rectangular floor slab or shear wall into Quad4 or Triangle3 shell elements"
+                @onclick="() => _meshModalOpen = true">
+            ⊞ Auto-Mesh Slab / Wall…
+        </button>
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+<ShellMeshGeneratorModal IsOpen="_meshModalOpen" OnClosed="() => _meshModalOpen = false" />
+
+@code {
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> ElementTypeOptions =
+        Enum.GetValues<ShellElementType>()
+            .Select(t => new SpreadsheetSelectOption(t.ToString(), t.ToString()))
+            .ToList();
+
+    private static readonly IReadOnlyList<SpreadsheetSelectOption> BehaviorOptions =
+        Enum.GetValues<ShellBehavior>()
+            .Select(b => new SpreadsheetSelectOption(b.ToString(), b.ToString()))
+            .ToList();
+
+    private bool _meshModalOpen;
+
+    private IReadOnlyList<ShellElement> Rows =>
+        State.CurrentModel.Shells.Values.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
+
+    private IReadOnlyDictionary<(string RowKey, string ColKey), SpreadsheetCellValidation> Validations =>
+        SpreadsheetValidationHelper.ForShells(State.ValidationResult);
+
+    private IReadOnlyList<SpreadsheetColumn<ShellElement>> Columns =>
+    [
+        new SpreadsheetColumn<ShellElement>
+        {
+            Key = "Id",
+            Header = "Shell ID",
+            Tooltip = "Unique shell element identifier",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "84px",
+            GetText = s => s.Id,
+        },
+        new SpreadsheetColumn<ShellElement>
+        {
+            Key = "Nodes",
+            Header = "Corner Nodes",
+            Tooltip = "Comma-separated 3 (DKT) or 4 (Quad4) node IDs in CCW winding order",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "175px",
+            GetText = s => string.Join(", ", s.NodeIds),
+        },
+        new SpreadsheetColumn<ShellElement>
+        {
+            Key = "MaterialId",
+            Header = "Material",
+            Tooltip = "Isotropic or orthotropic shell material ID",
+            Kind = SpreadsheetCellKind.Text,
+            UseDatalist = true,
+            DynamicSelectOptions = GetMaterialOptions,
+            WidthCss = "110px",
+            GetText = s => s.MaterialId,
+        },
+        new SpreadsheetColumn<ShellElement>
+        {
+            Key = "Thickness",
+            Header = "Thickness",
+            Tooltip = "Uniform shell plate thickness (> 0)",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Length,
+            DecimalPlaces = 3,
+            WidthCss = "96px",
+            GetSiDouble = s => s.Thickness.Meters,
+        },
+        new SpreadsheetColumn<ShellElement>
+        {
+            Key = "ElementType",
+            Header = "Formulation",
+            Tooltip = "Shell finite element formulation (MindlinQuad4, DkqQuad4, DktTriangle3)",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = ElementTypeOptions,
+            WidthCss = "128px",
+            GetText = s => s.ElementType.ToString(),
+        },
+        new SpreadsheetColumn<ShellElement>
+        {
+            Key = "Behavior",
+            Header = "Behavior",
+            Tooltip = "Active mechanics (Shell = membrane + bending, MembraneOnly, or PlateBendingOnly)",
+            Kind = SpreadsheetCellKind.Select,
+            SelectOptions = BehaviorOptions,
+            WidthCss = "136px",
+            GetText = s => s.Behavior.ToString(),
+        },
+        new SpreadsheetColumn<ShellElement>
+        {
+            Key = "MaterialAngle",
+            Header = "Mat Angle",
+            Tooltip = "In-plane local material orientation offset",
+            Kind = SpreadsheetCellKind.Number,
+            UnitKind = SpreadsheetUnitKind.Angle,
+            DecimalPlaces = 1,
+            WidthCss = "92px",
+            GetSiDouble = s => s.MaterialAngle.Radians,
+        },
+        new SpreadsheetColumn<ShellElement>
+        {
+            Key = "Label",
+            Header = "Label",
+            Tooltip = "Optional engineering description or slab/wall tag",
+            Kind = SpreadsheetCellKind.Text,
+            WidthCss = "130px",
+            GetText = s => s.Label ?? string.Empty,
+        },
+    ];
+
+    private IReadOnlyList<SpreadsheetSelectOption> GetMaterialOptions() =>
+        State.CurrentModel.Materials.Keys
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .Select(k => new SpreadsheetSelectOption(k, k))
+            .ToList();
+
+    private void AddShell()
+    {
+        List<string> nodes = State.CurrentModel.Nodes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        string n0 = nodes.ElementAtOrDefault(0) ?? "N1";
+        string n1 = nodes.ElementAtOrDefault(1) ?? "N2";
+        string n2 = nodes.ElementAtOrDefault(2) ?? "N3";
+        string n3 = nodes.ElementAtOrDefault(3) ?? "N4";
+        string mat = State.CurrentModel.Materials.Keys.OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault() ?? "MAT-CONC-4000";
+        string id = SpreadsheetStructureMutator.GenerateNextId(State.CurrentModel.Shells.Keys, "S");
+
+        State.ExecuteCommand(ModelCommands.UpsertShell(
+            ShellElement.CreateQuad4(id, n0, n1, n2, n3, mat, Length.FromInches(8.0))));
+    }
+
+    private void DeleteShells(IReadOnlyList<ShellElement> targets)
+    {
+        if (targets.Count == 0) return;
+        State.ExecuteCommand(ModelCommands.DeleteShells(targets.Select(s => s.Id)));
+    }
+
+    private Task<SpreadsheetBatchEditResult> ApplyBatchAsync(SpreadsheetBatchEditRequest request)
+    {
+        (StructuralModel nextModel, SpreadsheetBatchEditResult result) =
+            SpreadsheetStructureMutator.ApplyShellsBatch(State.CurrentModel, Rows, request);
+
+        if (!Equals(nextModel, State.CurrentModel))
+        {
+            State.ExecuteCommand(ModelCommands.TransformModel(request.ActionLabel, _ => nextModel));
+        }
+
+        return Task.FromResult(result);
+    }
+}

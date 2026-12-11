@@ -120,14 +120,24 @@
             </button>
         }
 
+        @if (State.IsSolving)
+        {
+            <button type="button"
+                    class="ez-btn ez-btn-danger"
+                    title="Terminate dedicated Web Worker solver immediately"
+                    @onclick="State.CancelAnalysis">
+                ✕ Cancel
+            </button>
+        }
+
         <button type="button"
                 class="ez-btn ez-btn-primary ez-run-btn"
                 disabled="@State.IsSolving"
-                title="Validate model and execute pure-C# CSR sparse linear static solver"
-                @onclick="HandleRunAnalysis">
+                title="Validate model and run selected solver mode in the dedicated Web Worker"
+                @onclick="HandleRunAnalysisAsync">
             @if (State.IsSolving)
             {
-                <span>Solving…</span>
+                <span>@(State.CurrentProgress is { } p ? $"Solving {p.PercentComplete:F0}%…" : "Solving…")</span>
             }
             else
             {
@@ -178,5 +188,5 @@
         }
     }
 
-    private void HandleRunAnalysis() => State.RunAnalysis();
+    private Task HandleRunAnalysisAsync() => State.RunAnalysisAsync();
 }

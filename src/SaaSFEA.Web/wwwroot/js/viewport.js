@@ -121,7 +121,44 @@ function unpackBufferViews(meta, packedBytes) {
         diagramOutlineSigns: slice(b.diagramOutlineSigns),
         reactionArrows: slice(b.reactionArrows),
         loadArrows: slice(b.loadArrows),
+        shellTriPositions: slice(b.shellTriPositions),
+        shellTriValues: slice(b.shellTriValues),
+        shellEdges: slice(b.shellEdges),
+        modeNodeBase: slice(b.modeNodeBase),
+        modeNodeDelta: slice(b.modeNodeDelta),
+        modeSegmentBase: slice(b.modeSegmentBase),
+        modeSegmentDelta: slice(b.modeSegmentDelta),
+        modeShellBase: slice(b.modeShellBase),
+        modeShellDelta: slice(b.modeShellDelta),
     };
+}
+
+function sampleHeatmapColor(tNorm, outColor) {
+    // 5-stop scientific rainbow ramp: Blue (0) -> Cyan (0.25) -> Green (0.50) -> Yellow (0.75) -> Red (1.0)
+    const t = Math.max(0, Math.min(1, tNorm));
+    let r = 0, g = 0, b = 0;
+    if (t < 0.25) {
+        const u = t / 0.25;
+        r = 0.145 * (1 - u) + 0.024 * u;
+        g = 0.388 * (1 - u) + 0.714 * u;
+        b = 0.922 * (1 - u) + 0.831 * u;
+    } else if (t < 0.5) {
+        const u = (t - 0.25) / 0.25;
+        r = 0.024 * (1 - u) + 0.133 * u;
+        g = 0.714 * (1 - u) + 0.773 * u;
+        b = 0.831 * (1 - u) + 0.369 * u;
+    } else if (t < 0.75) {
+        const u = (t - 0.5) / 0.25;
+        r = 0.133 * (1 - u) + 0.918 * u;
+        g = 0.773 * (1 - u) + 0.702 * u;
+        b = 0.369 * (1 - u) + 0.031 * u;
+    } else {
+        const u = (t - 0.75) / 0.25;
+        r = 0.918 * (1 - u) + 0.937 * u;
+        g = 0.702 * (1 - u) + 0.267 * u;
+        b = 0.031 * (1 - u) + 0.267 * u;
+    }
+    outColor.setRGB(r, g, b);
 }
 
 function disposeObjectTree(group) {
@@ -393,6 +430,10 @@ function rebuildSceneMeshes(state) {
     state.nodeMeshes.clear();
     state.memberCenterMeshes.clear();
     state.memberExtrudedMeshes.clear();
+    state.shellMesh = null;
+    state.shellTriToShellId = [];
+    state.shellHighlightGroup = null;
+    state.modeAnimBuffers = [];
 
     const views = state.views;
     const nodePos = views.nodePositions;
@@ -516,8 +557,93 @@ function rebuildSceneMeshes(state) {
         }
     }
 
-    // 3. Scaled Deformed Shape Overlay
-    if (payload.showDeformedShape) {
+    // 2.5 Plate/Shell Meshes, Scalar Stress/Moment Contours & Wireframe Outlines
+    const shPos = views.shellTriPositions;
+    const shVals = views.shellTriValues;
+    const shellIds = payload.shellIds || [];
+    const shellTriCounts = payload.shellTriCounts || [];
+    if (shPos.length >= 9) {
+        const triCount = Math.floor(shPos.length / 9);
+        const triToShell = new Array(triCount);
+        let tCursor = 0;
+        for (let si = 0; si < shellIds.length && si < shellTriCounts.length; si++) {
+            const c = shellTriCounts[si];
+            for (let k = 0; k < c && tCursor < triCount; k++) {
+                triToShell[tCursor++] = shellIds[si];
+            }
+        }
+        state.shellTriToShellId = triToShell;
+
+        const hasContour = !!payload.shellContourLegend && shVals.length * 3 === shPos.length;
+        const shGeom = new THREE.BufferGeometry();
+        shGeom.setAttribute("position", new THREE.BufferAttribute(shPos, 3));
+        shGeom.computeVertexNormals();
+
+        let shMat;
+        if (hasContour) {
+            const vertCount = shVals.length;
+            const colors = new Float32Array(vertCount * 3);
+            const colTmp = new THREE.Color();
+            for (let i = 0; i < vertCount; i++) {
+                const v = shVals[i];
+                if (v < 0) {
+                    colTmp.setRGB(0.28, 0.34, 0.42);
+                } else {
+                    sampleHeatmapColor(v, colTmp);
+                }
+                colors[i * 3] = colTmp.r;
+                colors[i * 3 + 1] = colTmp.g;
+                colors[i * 3 + 2] = colTmp.b;
+            }
+            shGeom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+            shMat = new THREE.MeshBasicMaterial({
+                vertexColors: true,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: payload.modeLegend ? 0.22 : 0.88,
+                polygonOffset: true,
+                polygonOffsetFactor: 1,
+                polygonOffsetUnits: 1,
+            });
+        } else {
+            shMat = new THREE.MeshStandardMaterial({
+                color: new THREE.Color(0x475569),
+                roughness: 0.65,
+                metalness: 0.15,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: payload.modeLegend ? 0.18 : 0.72,
+                polygonOffset: true,
+                polygonOffsetFactor: 1,
+                polygonOffsetUnits: 1,
+            });
+        }
+
+        const shellMesh = new THREE.Mesh(shGeom, shMat);
+        shellMesh.renderOrder = 4;
+        state.modelGroup.add(shellMesh);
+        state.shellMesh = shellMesh;
+
+        if (payload.showShellWireframe && views.shellEdges.length >= 6) {
+            const edgeGeom = new THREE.BufferGeometry();
+            edgeGeom.setAttribute("position", new THREE.BufferAttribute(views.shellEdges, 3));
+            const edgeMat = new THREE.LineBasicMaterial({
+                color: theme.textSecondary,
+                transparent: true,
+                opacity: payload.modeLegend ? 0.28 : 0.68,
+            });
+            const edgeLines = new THREE.LineSegments(edgeGeom, edgeMat);
+            edgeLines.renderOrder = 5;
+            state.modelGroup.add(edgeLines);
+        }
+
+        const highlightGroup = new THREE.Group();
+        state.overlayGroup.add(highlightGroup);
+        state.shellHighlightGroup = highlightGroup;
+    }
+
+    // 3. Scaled Deformed Shape Overlay (suppressed when an active Eigenmode animates instead)
+    if (payload.showDeformedShape && !payload.modeLegend) {
         const defSegs = views.deformedSegments;
         if (defSegs.length >= 6) {
             const defGeom = new THREE.BufferGeometry();
@@ -543,6 +669,65 @@ function rebuildSceneMeshes(state) {
             });
             state.overlayGroup.add(new THREE.Points(ptsGeom, ptsMat));
         }
+    }
+
+    // 3.5 Zero-Allocation 60 fps Animated Modal / Buckling Mode Shape Buffers
+    if (payload.modeLegend) {
+        const animTargets = [];
+        const addAnimAttr = (baseArr, deltaArr, meshOrObj, isShell) => {
+            if (baseArr.length >= 3 && deltaArr.length === baseArr.length) {
+                const working = new Float32Array(baseArr);
+                const geom = new THREE.BufferGeometry();
+                const posAttr = new THREE.BufferAttribute(working, 3);
+                posAttr.setUsage(THREE.DynamicDrawUsage);
+                geom.setAttribute("position", posAttr);
+                if (isShell) {
+                    geom.computeVertexNormals();
+                }
+                const obj = meshOrObj(geom);
+                obj.frustumCulled = false;
+                state.overlayGroup.add(obj);
+                animTargets.push({ base: baseArr, delta: deltaArr, working, attr: posAttr });
+            }
+        };
+
+        addAnimAttr(views.modeShellBase, views.modeShellDelta, (geom) => {
+            const mat = new THREE.MeshStandardMaterial({
+                color: theme.accent,
+                roughness: 0.45,
+                metalness: 0.2,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.56,
+            });
+            const mesh = new THREE.Mesh(geom, mat);
+            mesh.renderOrder = 9;
+            return mesh;
+        }, true);
+
+        addAnimAttr(views.modeSegmentBase, views.modeSegmentDelta, (geom) => {
+            const mat = new THREE.LineBasicMaterial({
+                color: theme.accent,
+                transparent: true,
+                opacity: 0.96,
+            });
+            const line = new THREE.LineSegments(geom, mat);
+            line.renderOrder = 10;
+            return line;
+        }, false);
+
+        addAnimAttr(views.modeNodeBase, views.modeNodeDelta, (geom) => {
+            const mat = new THREE.PointsMaterial({
+                color: theme.warning,
+                size: 6,
+                sizeAttenuation: false,
+            });
+            const pts = new THREE.Points(geom, mat);
+            pts.renderOrder = 11;
+            return pts;
+        }, false);
+
+        state.modeAnimBuffers = animTargets;
     }
 
     // 4. Color-filled Axial / Shear / Moment / Torsion Diagram
@@ -828,6 +1013,44 @@ function applySelectionHighlights(state) {
             mesh.material.emissiveIntensity = 0.0;
         }
     }
+
+    if (state.shellHighlightGroup) {
+        disposeObjectTree(state.shellHighlightGroup);
+        if (state.selectedShellId && state.payload && state.views && viewsHasSelectedShell(state)) {
+            const shellIds = state.payload.shellIds || [];
+            const triCounts = state.payload.shellTriCounts || [];
+            const shPos = state.views.shellTriPositions;
+            const idx = shellIds.indexOf(state.selectedShellId);
+            if (idx >= 0) {
+                let triOffset = 0;
+                for (let k = 0; k < idx; k++) {
+                    triOffset += triCounts[k] || 0;
+                }
+                const triCount = triCounts[idx] || 0;
+                const vertStart = triOffset * 9;
+                const vertLen = triCount * 9;
+                if (vertLen >= 9 && vertStart + vertLen <= shPos.length) {
+                    const hlPos = shPos.subarray(vertStart, vertStart + vertLen);
+                    const hlGeom = new THREE.BufferGeometry();
+                    hlGeom.setAttribute("position", new THREE.BufferAttribute(hlPos.slice(), 3));
+                    const hlMat = new THREE.MeshBasicMaterial({
+                        color: theme.warning,
+                        side: THREE.DoubleSide,
+                        transparent: true,
+                        opacity: 0.32,
+                        depthWrite: false,
+                    });
+                    const hlMesh = new THREE.Mesh(hlGeom, hlMat);
+                    hlMesh.renderOrder = 12;
+                    state.shellHighlightGroup.add(hlMesh);
+                }
+            }
+        }
+    }
+}
+
+function viewsHasSelectedShell(state) {
+    return !!(state.views && state.views.shellTriPositions && state.views.shellTriPositions.length >= 9);
 }
 
 function getEffectiveView(state) {
@@ -1211,6 +1434,13 @@ export function mountViewport(containerEl, dotNetRef) {
         nodeMeshes: new Map(),
         memberCenterMeshes: new Map(),
         memberExtrudedMeshes: new Map(),
+        shellMesh: null,
+        shellTriToShellId: [],
+        shellHighlightGroup: null,
+        modeAnimBuffers: [],
+        animateModeShape: true,
+        modeAnimationSpeed: 1.0,
+        selectedShellId: null,
         sectionGeometryCache: new Map(),
         fallbackSectionGeom: null,
         payload: null,
@@ -1233,6 +1463,22 @@ export function mountViewport(containerEl, dotNetRef) {
             return;
         }
         state.rafId = requestAnimationFrame(animate);
+
+        if (state.modeAnimBuffers && state.modeAnimBuffers.length > 0) {
+            const phase = state.animateModeShape
+                ? Math.sin(performance.now() * 0.001 * state.modeAnimationSpeed * Math.PI * 2.0)
+                : 1.0;
+            for (const buf of state.modeAnimBuffers) {
+                const base = buf.base;
+                const delta = buf.delta;
+                const work = buf.working;
+                for (let i = 0; i < work.length; i++) {
+                    work[i] = base[i] + phase * delta[i];
+                }
+                buf.attr.needsUpdate = true;
+            }
+        }
+
         controls.update();
         if (renderer) {
             renderer.render(scene, state.activeCamera);
@@ -1344,6 +1590,21 @@ export function mountViewport(containerEl, dotNetRef) {
                 await dotNetRef.invokeMethodAsync("HandleViewportNodePickedAsync", hit.id);
             } else if (hit && hit.kind === "member") {
                 await dotNetRef.invokeMethodAsync("HandleViewportMemberPickedAsync", hit.id);
+            } else if (state.shellMesh && state.shellTriToShellId.length > 0) {
+                const ndcX = (localX / Math.max(1, state.width)) * 2 - 1;
+                const ndcY = -(localY / Math.max(1, state.height)) * 2 + 1;
+                state.raycaster.setFromCamera({ x: ndcX, y: ndcY }, state.activeCamera);
+                const shHits = state.raycaster.intersectObject(state.shellMesh, false);
+                if (shHits && shHits.length > 0 && shHits[0].faceIndex !== undefined) {
+                    const sid = state.shellTriToShellId[shHits[0].faceIndex];
+                    if (sid) {
+                        await dotNetRef.invokeMethodAsync("HandleViewportShellPickedAsync", sid);
+                    } else {
+                        await dotNetRef.invokeMethodAsync("HandleViewportSelectionClearedAsync");
+                    }
+                } else {
+                    await dotNetRef.invokeMethodAsync("HandleViewportSelectionClearedAsync");
+                }
             } else {
                 await dotNetRef.invokeMethodAsync("HandleViewportSelectionClearedAsync");
             }
@@ -1551,7 +1812,7 @@ export function updateScene(containerEl, payload, packedBytes, resetCamera = fal
     configureCameraAndControls(state, resetCamera || firstModelLoad || switched2D);
 }
 
-export function setSelection(containerEl, selectedNodeId, selectedMemberId) {
+export function setSelection(containerEl, selectedNodeId, selectedMemberId, selectedShellId) {
     const state = viewportInstances.get(containerEl);
     if (!state || state.disposed) {
         return;
@@ -1559,7 +1820,18 @@ export function setSelection(containerEl, selectedNodeId, selectedMemberId) {
 
     state.selectedNodeId = selectedNodeId || null;
     state.selectedMemberId = selectedMemberId || null;
+    state.selectedShellId = selectedShellId || null;
     applySelectionHighlights(state);
+}
+
+export function setModeAnimation(containerEl, animate, speed) {
+    const state = viewportInstances.get(containerEl);
+    if (!state || state.disposed) {
+        return;
+    }
+
+    state.animateModeShape = animate !== false;
+    state.modeAnimationSpeed = (typeof speed === "number" && Number.isFinite(speed) && speed > 0) ? speed : 1.0;
 }
 
 export function setCameraView(containerEl, viewName) {

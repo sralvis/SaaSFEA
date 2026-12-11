@@ -64,6 +64,57 @@ public enum ViewportDiagramKind
 }
 
 /// <summary>
+/// Stress, bending moment, membrane resultant, or deflection scalar contour mapped onto 3D plate/shell meshes.
+/// </summary>
+public enum ViewportShellContourKind
+{
+    /// <summary>No scalar stress contour; render structural slab color.</summary>
+    None = 0,
+
+    /// <summary>Total translational nodal displacement magnitude <c>||d||</c>.</summary>
+    Displacement = 1,
+
+    /// <summary>Maximum Von Mises equivalent stress across top, middle, and bottom surfaces.</summary>
+    VonMisesMax = 2,
+
+    /// <summary>Top surface (<c>z = +t/2</c>) Von Mises equivalent stress.</summary>
+    VonMisesTop = 3,
+
+    /// <summary>Bottom surface (<c>z = -t/2</c>) Von Mises equivalent stress.</summary>
+    VonMisesBottom = 4,
+
+    /// <summary>Local bending moment per unit width <c>M_xx</c>.</summary>
+    MomentMx = 5,
+
+    /// <summary>Local bending moment per unit width <c>M_yy</c>.</summary>
+    MomentMy = 6,
+
+    /// <summary>Local twisting moment per unit width <c>M_xy</c>.</summary>
+    MomentMxy = 7,
+
+    /// <summary>Major principal bending moment per unit width <c>M_1</c>.</summary>
+    PrincipalMoment1 = 8,
+
+    /// <summary>In-plane membrane axial force per unit width <c>N_xx</c>.</summary>
+    MembraneNxx = 9,
+}
+
+/// <summary>
+/// Selects which extracted eigensolver mode family drives interactive/animated mode-shape display.
+/// </summary>
+public enum ViewportModeSource
+{
+    /// <summary>Do not overlay an eigenmode shape (display static model or static deformed shape).</summary>
+    None = 0,
+
+    /// <summary>Display an undamped natural vibration mode from modal analysis.</summary>
+    Modal = 1,
+
+    /// <summary>Display an elastic buckling mode shape from linear buckling analysis.</summary>
+    Buckling = 2,
+}
+
+/// <summary>
 /// Rendering and overlay flags passed to <see cref="ViewportSceneBuilder"/>.
 /// </summary>
 public sealed record ViewportRenderOptions
@@ -100,6 +151,21 @@ public sealed record ViewportRenderOptions
 
     /// <summary>Gets whether joint/member identifier labels are rendered in the viewport.</summary>
     public bool ShowLabels { get; init; } = true;
+
+    /// <summary>Gets whether shell element edge wireframes are outlined atop shell faces.</summary>
+    public bool ShowShellWireframe { get; init; } = true;
+
+    /// <summary>Gets the active stress or bending moment contour mapped onto plate/shell meshes.</summary>
+    public ViewportShellContourKind ShellContourKind { get; init; } = ViewportShellContourKind.VonMisesMax;
+
+    /// <summary>Gets whether an animated modal or buckling mode shape overrides static deformed shape.</summary>
+    public ViewportModeSource ActiveModeSource { get; init; } = ViewportModeSource.None;
+
+    /// <summary>Gets the 1-based modal or buckling mode number to visualize.</summary>
+    public int SelectedModeNumber { get; init; } = 1;
+
+    /// <summary>Gets the user scaling multiplier applied atop auto-computed mode-shape amplitude.</summary>
+    public double ModeAmplitudeMultiplier { get; init; } = 1.0;
 }
 
 /// <summary>
@@ -139,6 +205,29 @@ public sealed record ViewportDiagramLegend(
     double MaxDisplayValue,
     double MaxAbsDisplayValue,
     string PeakMemberId);
+
+/// <summary>
+/// Summary metadata for the currently displayed plate/shell stress or moment contour legend in active display units.
+/// </summary>
+public sealed record ViewportShellContourLegend(
+    ViewportShellContourKind Kind,
+    string Title,
+    string UnitSymbol,
+    double MinDisplayValue,
+    double MaxDisplayValue,
+    double MaxAbsDisplayValue,
+    string PeakShellId);
+
+/// <summary>
+/// Metadata describing the currently visualized animated vibration or buckling mode shape.
+/// </summary>
+public sealed record ViewportModeLegend(
+    ViewportModeSource Source,
+    int ModeNumber,
+    double? FrequencyHz,
+    double? PeriodSeconds,
+    double? BucklingLoadFactor,
+    string Label);
 
 /// <summary>
 /// Compact scene payload containing lightweight metadata plus packed little-endian <c>Float32</c>
@@ -278,6 +367,51 @@ public sealed record ViewportScenePayload
     /// </summary>
     public required byte[] LoadArrowsBytes { get; init; }
 
+    /// <summary>Gets whether plate/shell edge outlines are rendered.</summary>
+    public bool ShowShellWireframe { get; init; } = true;
+
+    /// <summary>Gets active scalar contour type rendered on plate/shell meshes.</summary>
+    public ViewportShellContourKind ShellContourKind { get; init; } = ViewportShellContourKind.None;
+
+    /// <summary>Gets ordered plate/shell identifiers corresponding to <see cref="ShellTriCounts"/>.</summary>
+    public string[] ShellIds { get; init; } = [];
+
+    /// <summary>Gets triangle count (1 for T3, 2 for Q4) emitted for each shell in <see cref="ShellIds"/>.</summary>
+    public int[] ShellTriCounts { get; init; } = [];
+
+    /// <summary>Gets packed <c>Float32</c> triangle vertex coordinates <c>[x,y,z]</c> for all plate/shell elements.</summary>
+    public byte[] ShellTriPositionsBytes { get; init; } = [];
+
+    /// <summary>Gets packed <c>Float32</c> normalized contour scalars in <c>[0, 1]</c> (or <c>-1</c> when uncontoured) per shell triangle vertex.</summary>
+    public byte[] ShellTriValuesBytes { get; init; } = [];
+
+    /// <summary>Gets packed <c>Float32</c> shell perimeter edge segments <c>[x0,y0,z0, x1,y1,z1]</c>.</summary>
+    public byte[] ShellEdgesBytes { get; init; } = [];
+
+    /// <summary>Gets legend metadata for active shell stress/moment contours, if any.</summary>
+    public ViewportShellContourLegend? ShellContourLegend { get; init; }
+
+    /// <summary>Gets legend metadata for active modal or buckling mode-shape visualization, if any.</summary>
+    public ViewportModeLegend? ModeLegend { get; init; }
+
+    /// <summary>Gets packed <c>Float32</c> undeformed joint coordinates <c>[x,y,z]</c> for mode animation.</summary>
+    public byte[] ModeNodeBaseBytes { get; init; } = [];
+
+    /// <summary>Gets packed <c>Float32</c> scaled modal displacement vectors <c>[dx,dy,dz]</c> per joint.</summary>
+    public byte[] ModeNodeDeltaBytes { get; init; } = [];
+
+    /// <summary>Gets packed <c>Float32</c> undeformed Hermite beam segments <c>[x0,y0,z0, x1,y1,z1]</c> for mode animation.</summary>
+    public byte[] ModeSegmentBaseBytes { get; init; } = [];
+
+    /// <summary>Gets packed <c>Float32</c> scaled modal displacement deltas matching <see cref="ModeSegmentBaseBytes"/>.</summary>
+    public byte[] ModeSegmentDeltaBytes { get; init; } = [];
+
+    /// <summary>Gets packed <c>Float32</c> undeformed shell triangle coordinates for mode animation.</summary>
+    public byte[] ModeShellBaseBytes { get; init; } = [];
+
+    /// <summary>Gets packed <c>Float32</c> scaled modal displacement deltas matching <see cref="ModeShellBaseBytes"/>.</summary>
+    public byte[] ModeShellDeltaBytes { get; init; } = [];
+
     /// <summary>
     /// Combines all packed <c>Float32</c> geometry buffers into a single contiguous <see cref="byte"/> buffer
     /// for zero-JSON Blazor WASM <c>Uint8Array</c> interop transfer alongside lightweight JSON metadata.
@@ -296,6 +430,15 @@ public sealed record ViewportScenePayload
             DiagramOutlineSignsBytes,
             ReactionArrowsBytes,
             LoadArrowsBytes,
+            ShellTriPositionsBytes,
+            ShellTriValuesBytes,
+            ShellEdgesBytes,
+            ModeNodeBaseBytes,
+            ModeNodeDeltaBytes,
+            ModeSegmentBaseBytes,
+            ModeSegmentDeltaBytes,
+            ModeShellBaseBytes,
+            ModeShellDeltaBytes,
         ];
 
         int totalBytes = 0;
@@ -321,7 +464,9 @@ public sealed record ViewportScenePayload
 
         var layout = new ViewportBufferLayout(
             slices[0], slices[1], slices[2], slices[3], slices[4],
-            slices[5], slices[6], slices[7], slices[8], slices[9]);
+            slices[5], slices[6], slices[7], slices[8], slices[9],
+            slices[10], slices[11], slices[12], slices[13], slices[14],
+            slices[15], slices[16], slices[17], slices[18]);
 
         var meta = new ViewportSceneMetadata
         {
@@ -332,6 +477,8 @@ public sealed record ViewportScenePayload
             GridSpacingMeters = GridSpacingMeters,
             ShowExtrudedSections = ShowExtrudedSections,
             ShowDeformedShape = ShowDeformedShape,
+            ShowShellWireframe = ShowShellWireframe,
+            ShellContourKind = ShellContourKind,
             ShowReactionArrows = ShowReactionArrows,
             ShowAppliedLoads = ShowAppliedLoads,
             ShowLabels = ShowLabels,
@@ -356,6 +503,10 @@ public sealed record ViewportScenePayload
             SectionProfiles = SectionProfiles,
             DiagramLegend = DiagramLegend,
             ReactionLabels = ReactionLabels,
+            ShellIds = ShellIds,
+            ShellTriCounts = ShellTriCounts,
+            ShellContourLegend = ShellContourLegend,
+            ModeLegend = ModeLegend,
             Buffers = layout,
         };
 
@@ -381,7 +532,16 @@ public sealed record ViewportBufferLayout(
     ViewportBufferSlice DiagramOutline,
     ViewportBufferSlice DiagramOutlineSigns,
     ViewportBufferSlice ReactionArrows,
-    ViewportBufferSlice LoadArrows);
+    ViewportBufferSlice LoadArrows,
+    ViewportBufferSlice ShellTriPositions,
+    ViewportBufferSlice ShellTriValues,
+    ViewportBufferSlice ShellEdges,
+    ViewportBufferSlice ModeNodeBase,
+    ViewportBufferSlice ModeNodeDelta,
+    ViewportBufferSlice ModeSegmentBase,
+    ViewportBufferSlice ModeSegmentDelta,
+    ViewportBufferSlice ModeShellBase,
+    ViewportBufferSlice ModeShellDelta);
 
 /// <summary>
 /// Lightweight JSON-serializable metadata paired with a single contiguous <see cref="byte"/> typed-array buffer.
@@ -480,6 +640,24 @@ public sealed record ViewportSceneMetadata
 
     /// <inheritdoc cref="ViewportScenePayload.ReactionLabels" />
     public required string[] ReactionLabels { get; init; }
+
+    /// <inheritdoc cref="ViewportScenePayload.ShowShellWireframe" />
+    public bool ShowShellWireframe { get; init; } = true;
+
+    /// <inheritdoc cref="ViewportScenePayload.ShellContourKind" />
+    public ViewportShellContourKind ShellContourKind { get; init; } = ViewportShellContourKind.None;
+
+    /// <inheritdoc cref="ViewportScenePayload.ShellIds" />
+    public string[] ShellIds { get; init; } = [];
+
+    /// <inheritdoc cref="ViewportScenePayload.ShellTriCounts" />
+    public int[] ShellTriCounts { get; init; } = [];
+
+    /// <inheritdoc cref="ViewportScenePayload.ShellContourLegend" />
+    public ViewportShellContourLegend? ShellContourLegend { get; init; }
+
+    /// <inheritdoc cref="ViewportScenePayload.ModeLegend" />
+    public ViewportModeLegend? ModeLegend { get; init; }
 
     /// <summary>Gets the buffer offset table inside the packed <c>Float32</c> byte array.</summary>
     public required ViewportBufferLayout Buffers { get; init; }

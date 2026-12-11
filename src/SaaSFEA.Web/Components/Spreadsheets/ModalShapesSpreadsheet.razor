@@ -1,0 +1,98 @@
+@using System.Globalization
+@using SaaSFEA.Core.Solvers.Dynamics
+@inject ModelStateService State
+
+<SpreadsheetGrid TRow="ModalModeResult"
+                 Title="Natural Vibration Modes"
+                 Description="Natural frequencies, periods, and modal mass participation ratios. Click any mode row to animate its 3D mode shape."
+                 Rows="Rows"
+                 Columns="Columns"
+                 RowKeySelector="m => m.ModeNumber.ToString(CultureInfo.InvariantCulture)"
+                 Units="State.ActiveUnits"
+                 IsReadOnly="true"
+                 AllowAddRow="false"
+                 AllowDeleteRow="false"
+                 AllowFillDown="false"
+                 SelectedRowKey="@SelectedKey"
+                 EmptyMessage="No modal vibration modes extracted yet. Enable modal extraction in Step 8 (Analyze) and run."
+                 OnRowActivated="SelectMode">
+    <ToolbarPrefix>
+        @if (Result is not null)
+        {
+            <span class="ez-badge ez-badge-accent ez-mono" title="Cumulative participating modal mass along X / Y / Z">
+                ΣMass X/Y/Z: @($"{Result.CumulativeMassRatioX:P1} / {Result.CumulativeMassRatioY:P1} / {Result.CumulativeMassRatioZ:P1}")
+            </span>
+        }
+    </ToolbarPrefix>
+</SpreadsheetGrid>
+
+@code {
+    /// <summary>Gets or sets the solved modal analysis result.</summary>
+    [Parameter] public ModalAnalysisResult? Result { get; set; }
+
+    private IReadOnlyList<ModalModeResult> Rows => Result?.Modes ?? [];
+
+    private string? SelectedKey => State.ActiveModeSource == ViewportModeSource.Modal
+        ? State.SelectedModeNumber.ToString(CultureInfo.InvariantCulture)
+        : null;
+
+    private IReadOnlyList<SpreadsheetColumn<ModalModeResult>> Columns =>
+    [
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "ModeNumber", Header = "Mode", Tooltip = "1-based mode index ordered by ascending frequency",
+            Kind = SpreadsheetCellKind.Integer, IsReadOnly = true, WidthCss = "64px", GetInt = m => m.ModeNumber,
+        },
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "FrequencyHz", Header = "Freq (Hz)", Tooltip = "Cyclic natural frequency f = omega / (2*pi)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, IsReadOnly = true, DecimalPlaces = 4, WidthCss = "102px",
+            GetSiDouble = m => m.FrequencyHz,
+        },
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "PeriodSeconds", Header = "Period T (s)", Tooltip = "Natural vibration period T = 1 / f",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, IsReadOnly = true, DecimalPlaces = 4, WidthCss = "102px",
+            GetSiDouble = m => double.IsFinite(m.PeriodSeconds) ? m.PeriodSeconds : null,
+        },
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "CircularFreq", Header = "ω (rad/s)", Tooltip = "Circular natural frequency sqrt(lambda)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, IsReadOnly = true, DecimalPlaces = 3, WidthCss = "102px",
+            GetSiDouble = m => m.CircularFrequencyRadPerSec,
+        },
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "MassPctX", Header = "Mass % X", Tooltip = "Effective modal mass participation ratio along global X (%)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, IsReadOnly = true, DecimalPlaces = 2, WidthCss = "94px",
+            GetSiDouble = m => m.MassParticipationRatioX * 100.0,
+        },
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "MassPctY", Header = "Mass % Y", Tooltip = "Effective modal mass participation ratio along global Y (%)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, IsReadOnly = true, DecimalPlaces = 2, WidthCss = "94px",
+            GetSiDouble = m => m.MassParticipationRatioY * 100.0,
+        },
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "MassPctZ", Header = "Mass % Z", Tooltip = "Effective modal mass participation ratio along global Z (%)",
+            Kind = SpreadsheetCellKind.Number, UnitKind = SpreadsheetUnitKind.None, IsReadOnly = true, DecimalPlaces = 2, WidthCss = "94px",
+            GetSiDouble = m => m.MassParticipationRatioZ * 100.0,
+        },
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "Type", Header = "Character", Tooltip = "Rigid-body mechanism mode vs elastic vibration mode",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "108px",
+            GetText = m => m.IsRigidBodyMode ? "Rigid-Body" : "Elastic",
+        },
+        new SpreadsheetColumn<ModalModeResult>
+        {
+            Key = "Residual", Header = "Residual", Tooltip = "Relative eigenpair residual norm ||K phi - lambda M phi||",
+            Kind = SpreadsheetCellKind.Text, IsReadOnly = true, WidthCss = "108px",
+            GetText = m => m.ResidualNorm.ToString("E2", CultureInfo.InvariantCulture),
+        },
+    ];
+
+    private void SelectMode(ModalModeResult mode) =>
+        State.SelectModeShape(ViewportModeSource.Modal, mode.ModeNumber);
+}
