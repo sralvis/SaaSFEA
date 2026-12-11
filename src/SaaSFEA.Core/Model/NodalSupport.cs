@@ -50,6 +50,21 @@ public sealed record NodalSupport
     /// <summary>Gets the rotational spring stiffness about global Z in N·m/rad.</summary>
     public double SpringKrzNewtonMetersPerRad { get; }
 
+    /// <summary>Gets the tension/compression nonlinearity behavior for the global X translational spring.</summary>
+    public TensionCompressionFlag SpringKxBehavior { get; init; } = TensionCompressionFlag.Both;
+
+    /// <summary>Gets the tension/compression nonlinearity behavior for the global Y translational spring.</summary>
+    public TensionCompressionFlag SpringKyBehavior { get; init; } = TensionCompressionFlag.Both;
+
+    /// <summary>Gets the tension/compression nonlinearity behavior for the global Z translational spring.</summary>
+    public TensionCompressionFlag SpringKzBehavior { get; init; } = TensionCompressionFlag.Both;
+
+    /// <summary>Gets whether any translational spring on this support has tension-only or compression-only behavior.</summary>
+    public bool HasNonlinearSpring =>
+        (SpringKxNewtonsPerMeter > 0.0 && SpringKxBehavior != TensionCompressionFlag.Both) ||
+        (SpringKyNewtonsPerMeter > 0.0 && SpringKyBehavior != TensionCompressionFlag.Both) ||
+        (SpringKzNewtonsPerMeter > 0.0 && SpringKzBehavior != TensionCompressionFlag.Both);
+
     /// <summary>
     /// Initializes a new <see cref="NodalSupport"/> with validated non-negative spring constants.
     /// </summary>
@@ -117,4 +132,14 @@ public sealed record NodalSupport
     public static NodalSupport RollerY(string id, string nodeId) => new(
         id, nodeId,
         restrainDy: true);
+
+    /// <summary>
+    /// Creates a compression-only vertical soil spring along global Y (bearing under downward
+    /// <c>Dy &lt; 0</c> displacement; uplifting/inactive under upward <c>Dy &gt; 0</c> displacement).
+    /// </summary>
+    public static NodalSupport CompressionOnlySoilSpringY(string id, string nodeId, double springKyNewtonsPerMeter) =>
+        new(id, nodeId, springKyNewtonsPerMeter: springKyNewtonsPerMeter)
+        {
+            SpringKyBehavior = TensionCompressionFlag.CompressionOnly,
+        };
 }

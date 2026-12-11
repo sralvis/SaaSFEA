@@ -89,6 +89,10 @@ public sealed record StructuralModel
     public ImmutableDictionary<string, LoadCombination> LoadCombinations { get; init; } =
         ImmutableDictionary<string, LoadCombination>.Empty;
 
+    /// <summary>Gets the immutable dictionary of master-slave rigid diaphragm constraints keyed by <see cref="RigidDiaphragm.Id"/>.</summary>
+    public ImmutableDictionary<string, RigidDiaphragm> RigidDiaphragms { get; init; } =
+        ImmutableDictionary<string, RigidDiaphragm>.Empty;
+
     /// <summary>Returns a new <see cref="StructuralModel"/> with the specified node added or replaced.</summary>
     public StructuralModel WithNode(StructuralNode node) =>
         this with { Nodes = Nodes.SetItem(node.Id, node) };
@@ -156,6 +160,14 @@ public sealed record StructuralModel
     /// <summary>Returns a new <see cref="StructuralModel"/> with the specified load combination added or replaced.</summary>
     public StructuralModel WithLoadCombination(LoadCombination combination) =>
         this with { LoadCombinations = LoadCombinations.SetItem(combination.Id, combination) };
+
+    /// <summary>Returns a new <see cref="StructuralModel"/> with the specified rigid diaphragm added or replaced.</summary>
+    public StructuralModel WithRigidDiaphragm(RigidDiaphragm diaphragm) =>
+        this with { RigidDiaphragms = RigidDiaphragms.SetItem(diaphragm.Id, diaphragm) };
+
+    /// <summary>Returns a new <see cref="StructuralModel"/> with the specified rigid diaphragm removed.</summary>
+    public StructuralModel WithoutRigidDiaphragm(string diaphragmId) =>
+        this with { RigidDiaphragms = RigidDiaphragms.Remove(diaphragmId) };
 
     /// <summary>
     /// Generates and attaches ASCE 7-22 LRFD and/or ASD load combinations from the current <see cref="LoadCases"/>.
@@ -256,6 +268,9 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
     /// <summary>Gets the observable collection of load combinations.</summary>
     public ObservableCollection<LoadCombination> LoadCombinations { get; } = [];
 
+    /// <summary>Gets the observable collection of rigid diaphragms.</summary>
+    public ObservableCollection<RigidDiaphragm> RigidDiaphragms { get; } = [];
+
     /// <summary>
     /// Initializes a new empty <see cref="ObservableStructuralModel"/> and hooks collection change notifications.
     /// </summary>
@@ -274,6 +289,7 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
         HookCollection(MemberThermalLoads);
         HookCollection(AreaPressureLoads);
         HookCollection(LoadCombinations);
+        HookCollection(RigidDiaphragms);
     }
 
     /// <summary>
@@ -308,6 +324,7 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
         ReplaceAll(MemberThermalLoads, snapshot.MemberThermalLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal));
         ReplaceAll(AreaPressureLoads, snapshot.AreaPressureLoads.Values.OrderBy(l => l.Id, StringComparer.Ordinal));
         ReplaceAll(LoadCombinations, snapshot.LoadCombinations.Values.OrderBy(c => c.Id, StringComparer.Ordinal));
+        ReplaceAll(RigidDiaphragms, snapshot.RigidDiaphragms.Values.OrderBy(d => d.Id, StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -329,6 +346,7 @@ public sealed class ObservableStructuralModel : INotifyPropertyChanged
         MemberThermalLoads = MemberThermalLoads.ToImmutableDictionary(l => l.Id, StringComparer.Ordinal),
         AreaPressureLoads = AreaPressureLoads.ToImmutableDictionary(l => l.Id, StringComparer.Ordinal),
         LoadCombinations = LoadCombinations.ToImmutableDictionary(c => c.Id, StringComparer.Ordinal),
+        RigidDiaphragms = RigidDiaphragms.ToImmutableDictionary(d => d.Id, StringComparer.Ordinal),
     };
 
     private void HookCollection<T>(ObservableCollection<T> collection) =>

@@ -81,6 +81,7 @@ public static class StructuralModelValidator
         ValidateMembers(model, issues);
         ValidateShells(model, issues);
         ValidateSupports(model, issues);
+        ValidateRigidDiaphragms(model, issues);
         ValidateLoads(model, issues);
         ValidateLoadCombinations(model, issues);
 
@@ -361,6 +362,44 @@ public static class StructuralModelValidator
                     "SUPPORT_NO_RESTRAINT",
                     support.Id,
                     $"Support '{support.Id}' on Node '{support.NodeId}' has no restrained DOFs or positive springs."));
+            }
+        }
+    }
+
+    private static void ValidateRigidDiaphragms(StructuralModel model, List<ModelValidationIssue> issues)
+    {
+        var constrainedSlavePlanes = new HashSet<(string NodeId, DiaphragmPlane Plane)>();
+
+        foreach (RigidDiaphragm diaphragm in model.RigidDiaphragms.Values)
+        {
+            if (!model.Nodes.ContainsKey(diaphragm.MasterNodeId))
+            {
+                issues.Add(new ModelValidationIssue(
+                    ValidationSeverity.Error,
+                    "DIAPHRAGM_MISSING_MASTER_NODE",
+                    diaphragm.Id,
+                    $"RigidDiaphragm '{diaphragm.Id}' references missing MasterNode '{diaphragm.MasterNodeId}'."));
+            }
+
+            foreach (string slaveId in diaphragm.SlaveNodeIds)
+            {
+                if (!model.Nodes.ContainsKey(slaveId))
+                {
+                    issues.Add(new ModelValidationIssue(
+                        ValidationSeverity.Error,
+                        "DIAPHRAGM_MISSING_SLAVE_NODE",
+                        diaphragm.Id,
+                        $"RigidDiaphragm '{diaphragm.Id}' references missing SlaveNode '{slaveId}'."));
+                }
+
+                if (!constrainedSlavePlanes.Add((slaveId, diaphragm.Plane)))
+                {
+                    issues.Add(new ModelValidationIssue(
+                        ValidationSeverity.Error,
+                        "DIAPHRAGM_DUPLICATE_SLAVE_NODE",
+                        diaphragm.Id,
+                        $"Node '{slaveId}' is assigned as a slave in multiple rigid diaphragms on plane '{diaphragm.Plane}'."));
+                }
             }
         }
     }
