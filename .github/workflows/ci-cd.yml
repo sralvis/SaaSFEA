@@ -1,0 +1,167 @@
+name: SaaSFEA CI/CD (Build, Test, Docker Hub, Deploy Branches & Beta)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  PROJECT_PATH: "src/SaaSFEA.Web/SaaSFEA.Web.csproj"
+  PUBLISH_DIR: "publish"
+
+jobs:
+  build-and-test:
+    name: Build, Test & Publish (.NET 10)
+    runs-on: self-hosted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore SaaSFEA.sln
+
+      - name: Build (Warnings as Errors)
+        run: dotnet build SaaSFEA.sln -c Release --no-restore -p:TreatWarningsAsErrors=true
+
+      - name: Run unit & benchmark tests
+        run: dotnet test SaaSFEA.sln -c Release --no-build --verbosity normal
+
+      - name: Publish Blazor WASM (matches local dotnet publish)
+        run: dotnet publish ${{ env.PROJECT_PATH }} -c Release -o ${{ env.PUBLISH_DIR }}
+
+      - name: Upload published wwwroot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: saasfea-wwwroot
+          path: ${{ env.PUBLISH_DIR }}/wwwroot
+          retention-days: 3
+
+  publish-docker-and-branches:
+    name: Push Docker Hub & Generate deploy / deploy-beta Branches
+    needs: build-and-test
+    runs-on: self-hosted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download published wwwroot artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: saasfea-wwwroot
+          path: ${{ env.PUBLISH_DIR }}/wwwroot
+
+      - name: Verify Docker daemon availability
+        run: docker info > /dev/null
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push Docker image to Docker Hub
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/saasfea:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/saasfea:beta
+            ${{ secrets.DOCKERHUB_USERNAME }}/saasfea:${{ github.sha }}
+
+      - name: Push compiled wwwroot to deploy-beta and deploy branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          WORK_DIR=$(mktemp -d)
+          cp -r "${{ env.PUBLISH_DIR }}/wwwroot/." "$WORK_DIR/"
+          cp nginx.conf "$WORK_DIR/nginx.conf"
+
+          for TARGET_BRANCH in deploy-beta deploy; do
+            git checkout --orphan "$TARGET_BRANCH"
+            git rm -rf . > /dev/null 2>&1 || true
+            cp -r "$WORK_DIR/." .
+            git add -A
+            git commit -m "chore(deploy): publish SaaSFEA wwwroot from ${{ github.sha }}"
+            git push origin "$TARGET_BRANCH" --force
+            git checkout main
+            git branch -D "$TARGET_BRANCH"
+          done
+
+          rm -rf "$WORK_DIR"
+
+  deploy-beta:
+    name: Deploy Beta to rp5 & theengineeringzone.com/beta/fea/
+    needs: publish-docker-and-branches
+    runs-on: self-hosted
+    steps:
+      - name: Sync deploy-beta to Raspberry Pi 5 (rp5) via alvis-stack
+        if: ${{ secrets.RP5_HOST != '' && secrets.RP5_USER != '' && secrets.RP5_SSH_KEY != '' }}
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.RP5_HOST }}
+          username: ${{ secrets.RP5_USER }}
+          key: ${{ secrets.RP5_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            # Per alvis-stack AGENTS.md: pull pre-built deploy-beta branch into read-only mounted site dir (no Docker/AOT builds on rp5)
+            cd ~/container
+            if [ -d "websites/saas-theengineeringzone-beta-fea/.git" ]; then
+              git -C websites/saas-theengineeringzone-beta-fea fetch origin deploy-beta
+              git -C websites/saas-theengineeringzone-beta-fea reset --hard origin/deploy-beta
+            fi
+            ./update-stack.sh
+
+      - name: Sync deploy-beta to VPS (theengineeringzone.com/beta/fea/)
+        if: ${{ secrets.VPS_HOST != '' && secrets.VPS_USER != '' && secrets.VPS_SSH_KEY != '' }}
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd ~/container
+            if [ -d "websites/saas-theengineeringzone-beta-fea/.git" ]; then
+              git -C websites/saas-theengineeringzone-beta-fea fetch origin deploy-beta
+              git -C websites/saas-theengineeringzone-beta-fea reset --hard origin/deploy-beta
+            fi
+            ./update-stack.sh
+
+  rollback-on-failure:
+    name: Rollback on Build, Test, or Deploy Failure
+    needs: [build-and-test, publish-docker-and-branches, deploy-beta]
+    if: failure()
+    runs-on: self-hosted
+    steps:
+      - name: Record failure and rollback guidance
+        shell: bash
+        run: |
+          {
+            echo "## SaaSFEA CI/CD Failure & Rollback Report"
+            echo "- **Commit:** \`${{ github.sha }}\`"
+            echo "- **Build & Test:** ${{ needs.build-and-test.result }}"
+            echo "- **Docker & Branches:** ${{ needs.publish-docker-and-branches.result }}"
+            echo "- **Beta Deploy:** ${{ needs.deploy-beta.result }}"
+            echo ""
+            echo "### Automated / Manual Rollback"
+            echo "- If \`build-and-test\` failed, no Docker images or \`deploy\`/\`deploy-beta\` branches were modified."
+            echo "- If \`deploy-beta\` failed, revert \`websites/saas-theengineeringzone-beta-fea\` on \`rp5\`/VPS with \`git reset --hard HEAD@{1}\` and re-run \`./update-stack.sh\`."
+          } >> "$GITHUB_STEP_SUMMARY"

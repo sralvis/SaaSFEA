@@ -39,3 +39,4 @@
 - [x] Implement ACI 318-19 concrete (beam flexure/shear & column P-M interaction), AWC NDS wood (CD, CM, Ct, CL, CF, CP, Cr & combined bending/axial), and AISI S100 cold-formed steel basic strength checks with structured calculation traces, verified against RISA-3D Prob 10 & Prob 14, ACI SP-17, and AWC NDS worked examples.
 - [x] Add 3D DCR/Unity Check coloring, governing load case tables, and printable/PDF calc reports with blank Author/Checker blocks.
 - [x] Extract standalone `/tools/` mini-calculators (2D Beam, Section Lookup, 2D Truss) for `theEngineeringZone`.
+- [x] Add GitHub Actions CI/CD workflow (`.github/workflows/ci-cd.yml`) for self-hosted build/test, Docker Hub push, `deploy`/`deploy-beta` branch generation, `rp5`/`theengineeringzone.com/beta/fea/` sync per `alvis-stack`, and failure rollback reporting.
