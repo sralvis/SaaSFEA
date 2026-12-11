@@ -1,7 +1,28 @@
 # REQUIREMENTS & TRACEABILITY MATRIX: SaaSFEA
 
-| ID | Requirement | Target | Status |
-| :--- | :--- | :--- | :--- |
-| `FR-1.1` | In-browser Blazor WASM execution with `/fea/` and `/beta/fea/` subpath routing | `SaaSFEA.Web` | In Progress |
-| `NFR-1.1` | Zero warnings under `dotnet build -p:TreatWarningsAsErrors=true` | Solution-wide | Planned |
-| `NFR-1.2` | Hardened static Nginx container (`read_only: true`, `cap_drop: [ALL]`) | `nginx.conf` | In Progress |
+| ID | Requirement | Target | Phase | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `FR-1.1` | In-browser Blazor WASM execution with `/fea/` and `/beta/fea/` subpath routing (100% client-side compute) | `SaaSFEA.Web` | Phase 1 | In Progress |
+| `FR-1.2` | Consume shared `theEngineeringZone` CSS theme tokens with zero duplicate theme stylesheets | `SaaSFEA.Web` | Phase 1 | Planned |
+| `FR-1.3` | Strongly-typed SI internal engine with live unit system switching (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) | `SaaSFEA.Core` | Phase 1 | Planned |
+| `FR-1.4` | Guided 10-step logical workflow rail with 2D/3D mode lock and undo/redo history | `SaaSFEA.Web` | Phase 3 | Planned |
+| `FR-1.5` | Spreadsheet-style input grid for every data type with Excel/CSV clipboard paste and inline validation | `SaaSFEA.Web` | Phase 3 | Planned |
+| `FR-1.6` | Interactive Three.js 2D/3D WebGL viewport (picking, drawing, extruded sections, deflected shapes, N/V/M/T diagrams, reactions) | `SaaSFEA.Web` | Phase 3 | Planned |
+| `FR-2.1` | 2D/3D Truss and Euler-Bernoulli/Timoshenko Frame linear static solver with end releases, rigid offsets, thermal & distributed loads | `SaaSFEA.Core` | Phase 2 | Planned |
+| `FR-2.2` | Pure-C# CSR sparse matrix assembler, RCM bandwidth reordering, and sparse $LDL^T$/Cholesky direct solver | `SaaSFEA.Core` | Phase 2 | Planned |
+| `FR-2.3` | Automated xUnit verification suite matching SAP2000, RISA-3D, and STAAD.Pro closed-form frame/truss benchmarks ($\le 0.1\%$) | `SaaSFEA.Core.Tests` | Phase 2 | Planned |
+| `FR-2.4` | 3-node (DKT) and 4-node (DKQ/Mindlin-Reissner) Plate/Shell elements verified against NAFEMS LE1/FV12 & MacNeal-Harder | `SaaSFEA.Core` | Phase 5 | Planned |
+| `FR-2.5` | Second-order P-Delta, Tension/Compression-only members & springs, and Rigid Diaphragms | `SaaSFEA.Core` | Phase 5 | Planned |
+| `FR-2.6` | Modal eigenvalue (Lanczos/Subspace), Response Spectrum (CQC/SRSS), and Linear Buckling solvers | `SaaSFEA.Core` | Phase 5 | Planned |
+| `FR-3.1` | Client-side SAP2000 (`.s2k` / `$2k`) bidirectional parser & exporter with diagnostics | `SaaSFEA.IO` | Phase 4 | Planned |
+| `FR-3.2` | Client-side RISA-3D / RISA-2D (`.r3d` / `.r2d`) bidirectional parser & exporter with physical member meshing | `SaaSFEA.IO` | Phase 4 | Planned |
+| `FR-3.3` | Client-side STAAD.Pro (`.std`) bidirectional parser & exporter with `UNIT` switching and `REPEAT`/`TO` expansion | `SaaSFEA.IO` | Phase 4 | Planned |
+| `FR-3.4` | Embedded AISC v16.0, CISC/EN, and NDS shape & material databases plus native `.sfea.json` serialization | `SaaSFEA.IO` | Phase 4 | Planned |
+| `FR-4.1` | ANSI/AISC 360-22 (LRFD & ASD) steel design checks verified against AISC v16.0 Design Examples | `SaaSFEA.Core` | Phase 6 | Planned |
+| `FR-4.2` | ACI 318-19 concrete, AWC NDS wood, and AISI S100 cold-formed steel design checks | `SaaSFEA.Core` | Phase 6 | Planned |
+| `FR-4.3` | Printable/PDF engineering calculation reports with blank `Author / Checked By: _______________` blocks | `SaaSFEA.Web` | Phase 6 | Planned |
+| `FR-4.4` | Standalone `/tools/` widget extraction (2D Beam, Section Lookup, 2D Truss) | `SaaSFEA.Web` | Phase 6 | Planned |
+| `NFR-1.1` | Zero warnings under `dotnet build -p:TreatWarningsAsErrors=true` and 100% green `dotnet test` gate | Solution-wide | All | Planned |
+| `NFR-1.2` | Hardened static Nginx container (`read_only: true`, `cap_drop: [ALL]`) | `nginx.conf` | Phase 1 | In Progress |
+| `NFR-1.3` | Dedicated Web Worker solver offloading to preserve 60fps main-thread WebGL rendering | `SaaSFEA.Web` | Phase 5 | Planned |
+| `NFR-1.4` | Zero personal names or PII in code, comments, commits, or calculation reports | Solution-wide | All | Active |

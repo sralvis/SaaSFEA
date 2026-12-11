@@ -4,8 +4,119 @@
 #
 # Format: [MODEL: <model_id_or_tier>] on one line, followed by a SINGLE continuous
 # prompt line with NO double quotes.
+# Tiers map via ~/.gemini/config/skills/autonomous-dev-loop/config/models.json
 # ==============================================================================
 
-# Task 1: Scaffold .NET solution and projects
+# ------------------------------------------------------------------------------
+# PHASE 1: Solution Scaffolding, Theme Integration & Unit-Safe Foundation
+# ------------------------------------------------------------------------------
+
+# Task 1: Scaffold .NET 10 solution, projects, and Directory.Build.props
 [MODEL: fast-medium]
-Review AGENTS.md and TODO.md. Create SaaSFEA.sln with src/SaaSFEA.Core (classlib), src/SaaSFEA.Web (blazorwasm), and tests/SaaSFEA.Core.Tests (xunit), verify dotnet build -p:TreatWarningsAsErrors=true and dotnet test pass, and update TODO.md.
+Follow AGENTS.md lifecycle (check UserDecisions.md first). Create Directory.Build.props (net10.0, Nullable enable, ImplicitUsings enable, TreatWarningsAsErrors true, XML doc generation for libs) and SaaSFEA.sln containing src/SaaSFEA.Core (classlib), src/SaaSFEA.IO (classlib referencing Core), src/SaaSFEA.Web (blazorwasm referencing Core and IO, preserving existing wwwroot/index.html), tests/SaaSFEA.Core.Tests (xunit), and tests/SaaSFEA.IO.Tests (xunit). Wire shared theEngineeringZone theme CSS tokens in src/SaaSFEA.Web/wwwroot/index.html per Q-001 default (link /css/theme.css with minimal dark-mode CSS-variable fallback for localhost, zero duplicate theme CSS). Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 2: Implement SI internal unit engine and geometry validation guards
+[MODEL: fast-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Units/, implement a strongly-typed SI internal unit conversion system (N, m, rad, Pa, kg) supporting display and input presets (kip-ft, kip-in, kN-m, N-mm, lb-ft) for Length, Force, Moment, Stress, DistributedLoad, Area, Inertia, SectionModulus, Mass, Temperature, and Angle, plus non-negative geometry validation guards (GeometryGuard) with XML doc comments. Add comprehensive xUnit conversion round-trip and guard tests in tests/SaaSFEA.Core.Tests. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# ------------------------------------------------------------------------------
+# PHASE 2: Core 1D/2D/3D Frame & Truss Solver + Benchmarks
+# ------------------------------------------------------------------------------
+
+# Task 3: Implement canonical StructuralModel intermediate representation (IR)
+[MODEL: fast-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Model/, implement the canonical immutable/observable StructuralModel IR covering Nodes, Materials (Isotropic/Orthotropic with Steel, Concrete, Wood, Aluminum, ColdFormed presets), CrossSections (parametric Rect, Pipe, Tube, IShape, Channel, Angle, Tee plus general properties), FrameMembers (I/J nodes, roll angle beta, optional K-node, EndReleases, RigidOffsets, TensionCompressionFlag, ShearDeformationFlag), NodalSupports (DOFs and translational/rotational springs), LoadCases (Dead, Live, RoofLive, Snow, Wind, Seismic, Thermal), NodalLoads, MemberPointLoads, MemberDistributedLoads (uniform/trapezoidal), MemberThermalLoads, and LoadCombinations (plus ASCE 7-22 LRFD and ASD auto-generator). Add validation and unit tests in tests/SaaSFEA.Core.Tests. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md.
+
+# Task 4: Implement pure-C# CSR sparse matrix, RCM reordering, and LDL^T solver
+[MODEL: reasoning-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Numerics/, implement a pure managed C# sparse linear algebra kernel designed for Blazor WASM: Coordinate (COO) to Compressed Sparse Row (CSR) assembler, Reverse Cuthill-McKee (RCM) bandwidth-reducing DOF ordering, and sparse symmetric LDL^T / Cholesky direct solver with zero-pivot and mechanism/instability diagnostics (reporting unstable node and DOF). Add xUnit tests in tests/SaaSFEA.Core.Tests verifying accuracy on SPD and semi-definite systems, bandwidth reduction, and singularity detection. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 5: Implement 2D/3D Truss and Frame stiffness, releases, offsets, and loads
+[MODEL: reasoning-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Elements/ and src/SaaSFEA.Core/Solvers/, implement 2D/3D Truss and 2D/3D Frame (Euler-Bernoulli and Timoshenko shear deformation) 12x12 local stiffness matrices, exact 3D local-to-global transformation matrices (supporting roll angle beta, vertical column default orientation, and optional K-node), static condensation for partial/full end releases, rigid end-zone offset transformations, fixed-end force vectors (point, uniform, trapezoidal, thermal axial/gradient, and self-weight), global linear static solver, reaction recovery, and multi-station internal force and deflection recovery (N, Vy, Vz, T, My, Mz, u, v, w) along each member. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md.
+
+# Task 6: Build SAP2000, RISA-3D, and STAAD.Pro frame/truss verification suite
+[MODEL: reasoning-medium]
+Follow AGENTS.md lifecycle. In tests/SaaSFEA.Core.Tests/Benchmarks/, implement automated xUnit verification tests matching published analytical and industry benchmarks within 0.1 percent tolerance: SAP2000 Ex 1 (2D portal frame static), Ex 7 and 10 (2D trusses and beams), RISA-3D Prob 1 (Ketter/Lee/Prawel truss axial forces), Prob 2 (cantilever deflection), Prob 3 (3D space frame member loads), Prob 4 (thermal axial/bending loads), and STAAD.Pro end-release and continuous-beam benchmarks. Never alter benchmark assertions to match broken output; fix any solver bugs discovered. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# ------------------------------------------------------------------------------
+# PHASE 3: Intuitive Blazor WASM GUI, Spreadsheets & Interactive 2D/3D Viewport
+# ------------------------------------------------------------------------------
+
+# Task 7: Build guided 10-step Blazor WASM shell, state store, and theme wiring
+[MODEL: fast-high]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Web/, build the application shell using theEngineeringZone CSS custom properties: a clean top toolbar (New, Open, Save .sfea.json, Import, Export, Undo/Redo, Unit System switcher, 2D/3D mode toggle, Run Analysis button), a collapsible 10-step logical left workflow rail (1 Project and Units, 2 Materials, 3 Sections, 4 Nodes and Grids, 5 Supports, 6 Members and Plates, 7 Loads and Combos, 8 Analyze, 9 Results, 10 Design) with completion badges and tooltips, a dockable bottom/split panel for spreadsheets, a central viewport host container, and a reactive ModelStateService with undo/redo command stack and quick structural template wizards (2D Beam, 2D Truss, 2D Portal Frame, 3D Space Frame). Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md.
+
+# Task 8: Build virtualized Excel-style Spreadsheet Grid for every data type
+[MODEL: fast-xhigh]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Web/Components/Spreadsheets/, build a reusable high-density SpreadsheetGrid component with arrow/Tab/Enter keyboard navigation, multi-cell copy and paste directly from Excel/TSV/CSV via clipboard JS interop, inline unit-aware headers that convert values live on unit switch, per-cell validation highlighting, row add/delete/fill-down, and hover tooltips. Wire dedicated spreadsheet views for every data type: Nodes, Materials, Sections, Supports/Springs, Members, End Releases, Load Cases, Nodal Loads, Member Loads, Load Combinations, Joint Displacements, Support Reactions, and Member Forces. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 9: Build Three.js 2D/3D WebGL viewport interop and diagram renderer
+[MODEL: fast-xhigh]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Web/wwwroot/js/viewport.js and src/SaaSFEA.Web/Components/Viewport/, implement a thin ES-module Three.js WebGL viewport running on the main thread that reads theEngineeringZone CSS custom properties at runtime for canvas, grid, selection, and diagram colors. Support orbit/pan/zoom, orthographic 2D lock (XY plane), interactive node/member picking and drawing with grid snapping, extruded 3D section previews, live bi-directional selection sync with spreadsheets, scaled deformed shape visualization, color-filled Axial/Shear/Moment/Torsion diagrams, reaction arrows, and client-side .sfea.json save/load plus drag-and-drop file loading. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# ------------------------------------------------------------------------------
+# PHASE 4: Native File Format Compatibility (.s2k, .r3d/.r2d, .std) & Libraries
+# ------------------------------------------------------------------------------
+
+# Task 10: Embed AISC v16.0, CISC/EN, and NDS shape and material catalogs
+[MODEL: fast-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.IO/Catalogs/, embed compressed JSON structural catalogs for standard AISC v16.0 hot-rolled steel shapes (W, HSS, C, L, WT, Pipe), common CISC/EN steel sections, NDS sawn/glulam timber sizes, and standard engineering materials (ASTM A992, A36, A500, ACI 4ksi/5ksi concrete, Douglas Fir-Larch, Southern Pine, 6061-T6 Aluminum). Implement a fast case-insensitive ShapeCatalogService with fuzzy lookup (handling STAAD TABLE ST, RISA shape labels, and SAP2000 section names) and add xUnit tests in tests/SaaSFEA.IO.Tests. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md.
+
+# Task 11: Implement client-side SAP2000 (.s2k / $2k) parser and exporter
+[MODEL: fast-high]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.IO/Sap2000/, implement a 100 percent client-side bidirectional SAP2000 text file (.s2k and $2k) parser and exporter returning StructuralModel plus ImportReport (mapped entity counts and line-level warnings). Support TABLE blocks: PROGRAM CONTROL (units), JOINT COORDINATES (Cartesian/Cylindrical), JOINT RESTRAINT ASSIGNMENTS, MATERIAL PROPERTIES 02, FRAME SECTION PROPERTIES 01, CONNECTIVITY - FRAME, CONNECTIVITY - AREA, FRAME RELEASES 1 - GENERAL, LOAD PATTERN DEFINITIONS, JOINT LOADS - FORCE, FRAME LOADS - DISTRIBUTED and POINT, and COMBINATION DEFINITIONS. Add golden-file and round-trip xUnit tests in tests/SaaSFEA.IO.Tests. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 12: Implement client-side RISA-3D / RISA-2D (.r3d / .r2d) parser and exporter
+[MODEL: fast-high]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.IO/Risa/, implement a 100 percent client-side bidirectional RISA-3D (.r3d) and RISA-2D (.r2d) ASCII parser and exporter returning StructuralModel plus ImportReport. Support bracketed headers ([.UNITS], [.NODES], [.BOUNDARY_CONDITIONS], [.MATERIALS], [.SECTION_SETS], [.MEMBERS], [.PLATES], [.BASIC_LOAD_CASES], [.JOINT_LOADS], [.POINT_LOADS], [.DISTRIBUTED_LOADS], [.LOAD_COMBINATIONS]), semicolon-delimited records, double-slash comments, shape-label quotes, and physical-member intermediate-node auto-meshing. Add golden-file and round-trip xUnit tests in tests/SaaSFEA.IO.Tests. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 13: Implement client-side STAAD.Pro (.std) parser, exporter, and Import UI
+[MODEL: fast-high]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.IO/Staad/, implement a 100 percent client-side bidirectional STAAD.Pro (.std) free-format command parser and exporter supporting STAAD SPACE/PLANE/TRUSS, stateful UNIT switching, JOINT COORDINATES, MEMBER INCIDENCES, ELEMENT INCIDENCES, REPEAT/TO/BY generators, MEMBER PROPERTY (TABLE ST and PRIS), CONSTANTS, SUPPORTS, MEMBER RELEASE, MEMBER TENSION/COMPRESSION, LOAD, SELFWEIGHT, JOINT LOAD, MEMBER LOAD, LOAD COMB, and PERFORM ANALYSIS. Add round-trip xUnit tests in tests/SaaSFEA.IO.Tests, and wire a unified client-side Import/Export workflow and Import Diagnostics Modal in src/SaaSFEA.Web supporting .s2k, $2k, .r3d, .r2d, .std, and .sfea.json. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# ------------------------------------------------------------------------------
+# PHASE 5: Plates/Shells, Nonlinearity, Dynamics & Web Worker Offloading
+# ------------------------------------------------------------------------------
+
+# Task 14: Implement 3-node (DKT) and 4-node (DKQ / Mindlin) Plate/Shell elements
+[MODEL: reasoning-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Elements/Shells/, implement 3-node DKT and 4-node Mindlin-Reissner/DKQ flat shell elements combining membrane (with drilling stiffness stabilization) and plate bending stiffness in 3D, uniform/hydrostatic area pressure and self-weight load vectors, and centroid/nodal stress and bending moment recovery (Mx, My, Mxy, Von Mises), plus a rectangular slab/wall auto-mesher. Verify in tests/SaaSFEA.Core.Tests against NAFEMS LE1 elliptic membrane (sigma_yy = 92.7 MPa), MacNeal-Harder rectangular plate and patch tests, SAP2000 Ex 14 and 16 (Scordelis-Lo roof), and RISA-3D Prob 8. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 15: Implement P-Delta, Tension/Compression-Only, and Rigid Diaphragms
+[MODEL: reasoning-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Solvers/Nonlinear/, implement geometric stiffness matrix (K_G) for 3D frame elements and iterative second-order P-Delta analysis, iterative Tension-Only and Compression-Only member and soil-spring status updates with convergence tolerances, and master-slave Rigid Diaphragm constraints. Verify in tests/SaaSFEA.Core.Tests against SAP2000 P-Delta portal frame benchmarks and RISA-3D Prob 12 (P-Delta) plus tension-only X-bracing benchmarks. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 16: Implement Modal Eigenvalue, Response Spectrum, and Buckling solvers
+[MODEL: reasoning-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Solvers/Dynamics/, implement consistent and lumped mass matrix assembly, Subspace Iteration / Lanczos generalized eigenvalue solver for Modal Analysis (natural frequencies, periods, mode shapes, modal mass participation ratios), Response Spectrum modal combination (SRSS and CQC), and Linear Buckling eigenvalue analysis. Verify in tests/SaaSFEA.Core.Tests against SAP2000 Ex 2 (Bathe and Wilson frame), Ex 15 (cantilever plate eigenvalues), RISA-3D Prob 9, and NAFEMS FV12 (free thin square plate eigenvalues). Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 17: Offload heavy solves to Web Worker and add Shell/Modal UI overlays
+[MODEL: fast-xhigh]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Web/, wire a dedicated Web Worker solver bridge (keeping Blazor UI and Three.js on the main thread for 60fps interaction while transferring typed arrays and streaming progress/cancellation from the worker). Add UI spreadsheets and Three.js viewport overlays for Plate/Shell meshes, Von Mises and bending moment stress contours, animated modal mode shapes, P-Delta/nonlinear solver options, and convergence logs. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# ------------------------------------------------------------------------------
+# PHASE 6: Structural Design Codes, Calculation Reports & /tools/ Widgets
+# ------------------------------------------------------------------------------
+
+# Task 18: Implement ANSI/AISC 360-22 (LRFD and ASD) Steel Design Engine
+[MODEL: reasoning-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Design/Aisc360/, implement ANSI/AISC 360-22 (LRFD and ASD) hot-rolled steel member code checks covering Chapter B (compactness/slenderness), Chapter D (tension), Chapter E (flexural/torsional compression buckling), Chapter F (flexure with LTB and Cb), Chapter G (shear), and Chapter H (combined axial and biaxial flexure interaction H1-1a/H1-1b), producing structured step-by-step calculation traces. Verify in tests/SaaSFEA.Core.Tests against published AISC v16.0 Design Examples and RISA-3D Prob 5 within 0.5 percent tolerance. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 19: Implement ACI 318-19 Concrete, AWC NDS Wood, and AISI S100 Checks
+[MODEL: reasoning-medium]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Core/Design/, implement ACI 318-19 reinforced concrete beam flexure/shear and column P-M interaction checks, AWC NDS wood member design checks (including adjustment factors CD, CM, Ct, CL, CF, CP, Cr and combined bending/axial), and AISI S100 cold-formed steel basic strength checks with structured calculation traces. Verify in tests/SaaSFEA.Core.Tests against RISA-3D Prob 10 (wood) and Prob 14 (concrete) plus ACI SP-17 and AWC NDS worked examples. Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 20: Build DCR 3D overlay, Calc Report PDF/Print view, and /tools/ widgets
+[MODEL: fast-high]
+Follow AGENTS.md lifecycle. In src/SaaSFEA.Web/, build the Step 10 Design UI: color-coded Unity Check (DCR) overlay in the Three.js viewport, governing load combination table, expandable step-by-step code calculation sheet, and print-ready engineering calculation report view with blank Author and Checked By lines (Checked By: _______________) and zero PII per AGENTS.md. Extract standalone /tools/ widget routes (2D Beam Calculator, AISC Section Property Lookup, 2D Truss Solver). Verify dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln pass 100%, then update TODO.md and REQUIREMENTS.md.
+
+# Task 21: Final living-docs audit, Docker/Nginx check, and release polish
+[MODEL: fast-low]
+Follow AGENTS.md lifecycle. Audit TODO.md, REQUIREMENTS.md, ROADMAP.md, BUGS.md, and UserDecisions.md to ensure all completed items are checked off and traceable, verify zero PII or personal names exist anywhere in src/ or tests/, confirm Dockerfile and nginx.conf match the published Blazor WASM output, and run dotnet build SaaSFEA.sln -p:TreatWarningsAsErrors=true and dotnet test SaaSFEA.sln to confirm 100 percent green status.
+
+# Phase 7: Quick publish
+
+# Task 22: Automate deployment with GitHub Actions
+[MODEL: fast-low]
+Follow AGENTS.md lifecycle. Audit TODO.md, REQUIREMENTS.md, ROADMAP.md, BUGS.md, and UserDecisions.md to Create a GitHub Actions workflow in .github/workflows/ to automatically build, test, and publish the SaaSFEA application to Docker Hub on push/merge to the main branch. - Configure the workflow to use self-hosted runners with appropriate Docker capabilities. - Implement proper secrets management for Docker Hub credentials. - Ensure the build process matches the local dotnet publish command. - Include rollback procedures in case of build or test failures.  we should have a deploy and deploy-beta branch that is generated.  publish the beta to the rp5 and to theengineeringzone.com/beta/fea/ (USE ALVIS-STACK infrastructure RULES) (view as readonly to get familiar with them if not already, they are hosted locally in that repository --read all teh md files and use the native scripts from teh rp5 where possible) see C:\Users\steve\Programming\alvis-stack\
