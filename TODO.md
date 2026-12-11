@@ -21,7 +21,7 @@
 - [x] Implement client-side `.sfea.json` save/load and drag-and-drop file loading in Blazor WASM.
 
 ## Priority 4: Native File Format Compatibility & Shape Libraries (Phase 4)
-- [ ] Embed compressed client-side JSON shape & material catalogs (AISC v16.0 steel, common CISC/EN steel, NDS lumber, standard materials).
+- [x] Embed compressed client-side JSON shape & material catalogs (AISC v16.0 steel, common CISC/EN steel, NDS lumber, standard materials).
 - [ ] Implement SAP2000 (`.s2k` / `$2k`) bidirectional parser & exporter in `SaaSFEA.IO` with round-trip tests.
 - [ ] Implement RISA-3D / RISA-2D (`.r3d` / `.r2d`) bidirectional parser & exporter (including physical member auto-meshing) with round-trip tests.
 - [ ] Implement STAAD.Pro (`.std`) bidirectional parser & exporter (`UNIT` switching, `TO`/`BY`/`REPEAT` generators, `TABLE ST` lookups) with round-trip tests.
