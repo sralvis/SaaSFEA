@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" class="dark h-full">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SaaSFEA — The Engineering Zone</title>
+    <script>
+        (function () {
+            var path = window.location.pathname;
+            var hostname = window.location.hostname.toLowerCase();
+            var isLocalDevServer = (hostname === 'localhost' || hostname === '127.0.0.1');
+            var baseHref = isLocalDevServer ? '/' :
+                           path.startsWith('/beta/fea') ? '/beta/fea/' : '/fea/';
+            document.write('<base href="' + baseHref + '" />');
+        })();
+    </script>
+</head>
+<body>
+    <div id="app">Loading SaaSFEA...</div>
+    <script src="_framework/blazor.webassembly.js"></script>
+</body>
+</html>

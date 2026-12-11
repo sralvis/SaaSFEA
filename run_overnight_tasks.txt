@@ -1,0 +1,11 @@
+# ==============================================================================
+# Overnight Autonomous Execution Task Definitions for SaaSFEA
+# File: run_overnight_tasks.txt
+#
+# Format: [MODEL: <model_id_or_tier>] on one line, followed by a SINGLE continuous
+# prompt line with NO double quotes.
+# ==============================================================================
+
+# Task 1: Scaffold .NET solution and projects
+[MODEL: fast-medium]
+Review AGENTS.md and TODO.md. Create SaaSFEA.sln with src/SaaSFEA.Core (classlib), src/SaaSFEA.Web (blazorwasm), and tests/SaaSFEA.Core.Tests (xunit), verify dotnet build -p:TreatWarningsAsErrors=true and dotnet test pass, and update TODO.md.
