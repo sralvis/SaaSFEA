@@ -19,7 +19,7 @@
 | `FR-3.3` | Client-side STAAD.Pro (`.std`) bidirectional parser & exporter with `UNIT` switching and `REPEAT`/`TO` expansion | `SaaSFEA.IO` | Phase 4 | Implemented |
 | `FR-3.4` | Embedded AISC v16.0, CISC/EN, and NDS shape & material databases plus native `.sfea.json` serialization | `SaaSFEA.IO` | Phase 4 | Implemented |
 | `FR-4.1` | ANSI/AISC 360-22 (LRFD & ASD) steel design checks (Ch. B, D–H) with structured calculation traces verified against AISC v16.0 Design Examples & RISA-3D Prob 5 ($\le 0.5\%$) | `SaaSFEA.Core` | Phase 6 | Implemented |
-| `FR-4.2` | ACI 318-19 concrete, AWC NDS wood, and AISI S100 cold-formed steel design checks | `SaaSFEA.Core` | Phase 6 | Planned |
+| `FR-4.2` | ACI 318-19 concrete (beam flexure/shear & column P-M interaction), AWC NDS wood (CD, CM, Ct, CL, CF, CP, Cr & combined bending/axial), and AISI S100 cold-formed steel design checks with structured calculation traces | `SaaSFEA.Core` | Phase 6 | Implemented |
 | `FR-4.3` | Printable/PDF engineering calculation reports with blank `Author / Checked By: _______________` blocks | `SaaSFEA.Web` | Phase 6 | Planned |
 | `FR-4.4` | Standalone `/tools/` widget extraction (2D Beam, Section Lookup, 2D Truss) | `SaaSFEA.Web` | Phase 6 | Planned |
 | `NFR-1.1` | Zero warnings under `dotnet build -p:TreatWarningsAsErrors=true` and 100% green `dotnet test` gate | Solution-wide | All | Active |
