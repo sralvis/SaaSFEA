@@ -3,13 +3,13 @@
 ## Priority 1: Solution Scaffolding, Theme Integration & Unit-Safe Foundation (Phase 1)
 - [x] Initialize `SaaSFEA` repository and living-documentation structure (`AGENTS.md`, `TODO.md`, `UserDecisions.md`, `BUGS.md`, `REQUIREMENTS.md`, `ROADMAP.md`, `run_overnight_tasks.txt`).
 - [x] Configure `nginx.conf` and `wwwroot/index.html` dynamic `<base href>` (`/fea/` and `/beta/fea/`).
-- [ ] Create `Directory.Build.props` (`net10.0`, `Nullable=enable`, `TreatWarningsAsErrors=true`, XML docs) and `SaaSFEA.sln` with `src/SaaSFEA.Core`, `src/SaaSFEA.IO`, `src/SaaSFEA.Web`, `tests/SaaSFEA.Core.Tests`, and `tests/SaaSFEA.IO.Tests`.
-- [ ] Wire shared theme CSS tokens from `theEngineeringZone` in `src/SaaSFEA.Web/wwwroot/index.html` (no duplicate theme CSS; minimal localhost fallback variables).
+- [x] Create `Directory.Build.props` (`net10.0`, `Nullable=enable`, `TreatWarningsAsErrors=true`, XML docs) and `SaaSFEA.sln` with `src/SaaSFEA.Core`, `src/SaaSFEA.IO`, `src/SaaSFEA.Web`, `tests/SaaSFEA.Core.Tests`, and `tests/SaaSFEA.IO.Tests`.
+- [x] Wire shared theme CSS tokens from `theEngineeringZone` in `src/SaaSFEA.Web/wwwroot/index.html` (no duplicate theme CSS; minimal localhost fallback variables).
 - [ ] Implement strongly-typed SI internal storage and `UnitSystem` converter (`kip-ft`, `kip-in`, `kN-m`, `N-mm`, `lb-ft`) with non-negative geometry guards and xUnit coverage.
 
 ## Priority 2: Core 1D/2D/3D Frame & Truss Solver + Benchmarks (Phase 2)
 - [ ] Implement canonical `StructuralModel` IR (Nodes, Materials, Sections, Frame/Truss Members, Releases, Offsets, Supports/Springs, Load Cases, ASCE 7 Load Combinations).
-- [ ] Implement pure-C# CSR sparse matrix structure, Reverse Cuthill-McKee (RCM) bandwidth reordering, and sparse $LDL^T$/Cholesky direct solver with singularity detection.
+- [ ] Implement pure-C# CSR sparse matrix structure, Reverse Cuthill-McKee (RCM) bandwidth reordering, and sparse $LDL^T$/Cholesky direct solver with singularity detection (`ArrayPool<T>`/`Span<T>` memory optimization for Blazor WASM per Q-004).
 - [ ] Implement 2D/3D Truss and 2D/3D Frame (Euler-Bernoulli & Timoshenko) stiffness matrices, local-to-global 3D transformation (roll angle & K-node), end-release static condensation, rigid offsets, and fixed-end forces (point, uniform, trapezoidal, thermal, self-weight).
 - [ ] Implement internal force/moment/deflection station recovery along members (N, Vy, Vz, T, My, Mz, u, v, w) and support reaction recovery.
 - [ ] Add automated xUnit benchmark suite verifying SAP2000 (Ex. 1, 7, 10), RISA-3D (Probs. 1, 2, 3, 4), and STAAD.Pro frame/truss problems within <= 0.1% tolerance.
@@ -17,7 +17,7 @@
 ## Priority 3: Intuitive Blazor WASM GUI, Spreadsheets & 2D/3D Viewport (Phase 3)
 - [ ] Build 10-step guided left-rail shell, top action toolbar (New/Open/Save/Import/Export/Undo/Redo/Units/2D-3D/Solve), and status bar using `theEngineeringZone` theme tokens.
 - [ ] Build reusable virtualized Spreadsheet Grid component for all data types (Nodes, Materials, Sections, Supports, Members, Releases, Loads, Combos, Results) with Excel clipboard copy/paste, keyboard navigation, inline validation, and tooltips.
-- [ ] Build Three.js ES-module JS interop viewport on main thread: orbit/pan/zoom, 2D orthographic lock, node/member picking & drawing, extruded section preview, deformed shape scaling, N/V/M/T force diagrams, and reaction arrows.
+- [ ] Build Three.js ES-module JS interop viewport on main thread with minimal Blazor WASM marshaling overhead and typed-array transfers (per Q-003): orbit/pan/zoom, 2D orthographic lock, node/member picking & drawing, extruded section preview, deformed shape scaling, N/V/M/T force diagrams, and reaction arrows.
 - [ ] Implement client-side `.sfea.json` save/load and drag-and-drop file loading in Blazor WASM.
 
 ## Priority 4: Native File Format Compatibility & Shape Libraries (Phase 4)

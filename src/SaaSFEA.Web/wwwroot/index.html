@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en" class="dark h-full">
 <head>
     <meta charset="utf-8" />
@@ -14,8 +14,31 @@
             document.write('<base href="' + baseHref + '" />');
         })();
     </script>
+    <!-- Minimal dark-mode CSS-variable fallback for standalone localhost; /css/theme.css overrides in production -->
+    <style>
+        :root {
+            --ez-bg-primary: #0f172a;
+            --ez-bg-secondary: #1e293b;
+            --ez-bg-elevated: #334155;
+            --ez-border: #334155;
+            --ez-text-primary: #f8fafc;
+            --ez-text-secondary: #94a3b8;
+            --ez-accent: #38bdf8;
+            --ez-accent-hover: #0ea5e9;
+            --ez-success: #22c55e;
+            --ez-warning: #f59e0b;
+            --ez-danger: #ef4444;
+        }
+        html, body {
+            background-color: var(--ez-bg-primary);
+            color: var(--ez-text-primary);
+        }
+    </style>
+    <link rel="stylesheet" href="/css/theme.css" />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="SaaSFEA.Web.styles.css" />
 </head>
-<body>
+<body class="h-full">
     <div id="app">Loading SaaSFEA...</div>
     <script src="_framework/blazor.webassembly.js"></script>
 </body>

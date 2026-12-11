@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>SaaSFEA.Core</name>
+    </assembly>
+    <members>
+        <member name="T:SaaSFEA.Core.CoreModule">
+            <summary>
+            Provides assembly metadata and foundational constants for the SaaSFEA finite element core engine.
+            </summary>
+        </member>
+        <member name="F:SaaSFEA.Core.CoreModule.InternalLengthUnit">
+            <summary>
+            Gets the canonical internal length unit symbol (SI meters).
+            </summary>
+        </member>
+        <member name="F:SaaSFEA.Core.CoreModule.InternalForceUnit">
+            <summary>
+            Gets the canonical internal force unit symbol (SI newtons).
+            </summary>
+        </member>
+    </members>
+</doc>

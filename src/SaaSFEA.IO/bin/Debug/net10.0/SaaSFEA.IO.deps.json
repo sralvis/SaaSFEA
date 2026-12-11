@@ -1,0 +1,39 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "SaaSFEA.IO/1.0.0": {
+        "dependencies": {
+          "SaaSFEA.Core": "1.0.0"
+        },
+        "runtime": {
+          "SaaSFEA.IO.dll": {}
+        }
+      },
+      "SaaSFEA.Core/1.0.0": {
+        "runtime": {
+          "SaaSFEA.Core.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "SaaSFEA.IO/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "SaaSFEA.Core/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}
