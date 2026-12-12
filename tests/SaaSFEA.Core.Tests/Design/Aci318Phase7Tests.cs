@@ -1,4 +1,5 @@
 using SaaSFEA.Core.Design.Aci318;
+using SaaSFEA.Core.Elements.Shells;
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Tests.Benchmarks;
 using SaaSFEA.Core.Units;
@@ -783,5 +784,275 @@ public sealed class Aci318Phase7Tests
         BenchmarkAssert.WithinPercent(1.4, result.TimeDependentFactorXi, 0.001, label: "Defl.Xi12Mo");
         BenchmarkAssert.WithinPercent(1.13585, result.LongTermMultiplierLambdaDelta, TolerancePercent, label: "Defl.LambdaDeltaDoubly");
         Assert.True(result.IsPassing);
+    }
+
+    [Fact]
+    public void WoodArmer1968_OrthogonalMomentTransformation_AllSignCasesMatchPublishedClosedForm()
+    {
+        // Case A: All positive sagging moments with twist (Mx = 100, My = 60, Mxy = 40 kN*m/m)
+        WoodArmerMoments caseA = Aci318TwoWaySlab.TransformWoodArmer(100_000.0, 60_000.0, 40_000.0);
+        BenchmarkAssert.WithinPercent(140_000.0, caseA.BottomMomentXNmPerM, TolerancePercent, label: "WA.CaseA.MxBot");
+        BenchmarkAssert.WithinPercent(100_000.0, caseA.BottomMomentYNmPerM, TolerancePercent, label: "WA.CaseA.MyBot");
+        Assert.Equal(0.0, caseA.TopMomentXNmPerM, precision: 6);
+        Assert.Equal(0.0, caseA.TopMomentYNmPerM, precision: 6);
+
+        // Case B: Mixed signs (Mx = -80, My = 20, Mxy = 40 kN*m/m) -> Mxb = -40 < 0 -> MxBot = 0, MyBot = 20 + |40^2/(-80)| = 40
+        WoodArmerMoments caseB = Aci318TwoWaySlab.TransformWoodArmer(-80_000.0, 20_000.0, 40_000.0);
+        Assert.Equal(0.0, caseB.BottomMomentXNmPerM, precision: 6);
+        BenchmarkAssert.WithinPercent(40_000.0, caseB.BottomMomentYNmPerM, TolerancePercent, label: "WA.CaseB.MyBot");
+        BenchmarkAssert.WithinPercent(-120_000.0, caseB.TopMomentXNmPerM, TolerancePercent, label: "WA.CaseB.MxTop");
+        BenchmarkAssert.WithinPercent(-20_000.0, caseB.TopMomentYNmPerM, TolerancePercent, label: "WA.CaseB.MyTop");
+
+        // Case C: Mixed signs (Mx = 80, My = -20, Mxy = -40 kN*m/m) -> Mxt = 40 > 0 -> MxTop = 0, MyTop = -20 - |40^2/80| = -40
+        WoodArmerMoments caseC = Aci318TwoWaySlab.TransformWoodArmer(80_000.0, -20_000.0, -40_000.0);
+        BenchmarkAssert.WithinPercent(120_000.0, caseC.BottomMomentXNmPerM, TolerancePercent, label: "WA.CaseC.MxBot");
+        BenchmarkAssert.WithinPercent(20_000.0, caseC.BottomMomentYNmPerM, TolerancePercent, label: "WA.CaseC.MyBot");
+        Assert.Equal(0.0, caseC.TopMomentXNmPerM, precision: 6);
+        BenchmarkAssert.WithinPercent(-40_000.0, caseC.TopMomentYNmPerM, TolerancePercent, label: "WA.CaseC.MyTop");
+
+        // Case D: Pure twisting (Mx = 0, My = 0, Mxy = 50 kN*m/m) -> +/- 50 in both directions
+        WoodArmerMoments caseD = Aci318TwoWaySlab.TransformWoodArmer(0.0, 0.0, 50_000.0);
+        BenchmarkAssert.WithinPercent(50_000.0, caseD.BottomMomentXNmPerM, TolerancePercent, label: "WA.CaseD.MxBot");
+        BenchmarkAssert.WithinPercent(50_000.0, caseD.BottomMomentYNmPerM, TolerancePercent, label: "WA.CaseD.MyBot");
+        BenchmarkAssert.WithinPercent(-50_000.0, caseD.TopMomentXNmPerM, TolerancePercent, label: "WA.CaseD.MxTop");
+        BenchmarkAssert.WithinPercent(-50_000.0, caseD.TopMomentYNmPerM, TolerancePercent, label: "WA.CaseD.MyTop");
+
+        string traceText = caseB.Trace.FormatPlainText();
+        Assert.Contains("Wood (1968)", traceText, StringComparison.Ordinal);
+        Assert.Contains("Armer (1968)", traceText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Aci318TwoWaySlab_WoodArmerReinforcementSpacingAndShellEnvelope_MatchClosedFormWithin05Percent()
+    {
+        // 8 in flat plate, f'c = 4000 psi, fy = 60 ksi, cover = 0.75 in, #5 bars (db = 0.625 in, Ab = 0.31 in^2)
+        // dx = 6.9375 in, dy = 6.3125 in, As,min = 0.0018*12*8 = 0.1728 in^2/ft, smax = min(2*8, 18) = 16.0 in
+        // Mx = 12.0 kip-ft/ft, My = 8.0 kip-ft/ft, Mxy = 3.0 kip-ft/ft
+        //   MxBot* = 15.0 kip-ft/ft -> As,req = 0.50781 in^2/ft, s_req = 7.3256 in -> #5 @ 7.0 in o.c.
+        //   MyBot* = 11.0 kip-ft/ft -> As,req = 0.40648 in^2/ft, s_req = 9.1517 in -> #5 @ 9.0 in o.c.
+        const double KipFtPerFtToNmPerM = 4448.2216152605;
+        var slabParams = new Aci318TwoWaySlabParameters
+        {
+            SlabThickness = Length.FromInches(8.0),
+            ClearCover = Length.FromInches(0.75),
+            BarSizeX = Aci318RebarCatalog.No5,
+            BarSizeY = Aci318RebarCatalog.No5,
+            IsXBarOuterLayer = true,
+            SteelYieldStrength = Stress.FromKsi(60.0),
+        };
+
+        Aci318SlabFlexureResult result = Aci318TwoWaySlab.EvaluateWoodArmerFlexure(
+            Concrete4000Psi(),
+            slabParams,
+            12.0 * KipFtPerFtToNmPerM,
+            8.0 * KipFtPerFtToNmPerM,
+            3.0 * KipFtPerFtToNmPerM);
+
+        Assert.True(result.IsPassing);
+        BenchmarkAssert.WithinPercent(0.0018, result.MinimumSteelRatioRhoMin, TolerancePercent, label: "Slab.RhoMin");
+        BenchmarkAssert.WithinPercent(16.0, result.MaxBarSpacing.ToInches(), TolerancePercent, label: "Slab.sMax");
+
+        BenchmarkAssert.WithinPercent(6.9375, result.BottomX.EffectiveDepth.ToInches(), TolerancePercent, label: "Slab.dx");
+        BenchmarkAssert.WithinPercent(6.3125, result.BottomY.EffectiveDepth.ToInches(), TolerancePercent, label: "Slab.dy");
+        BenchmarkAssert.WithinPercent(0.50781, result.BottomX.GoverningSteelAreaPerFootIn2, TolerancePercent, label: "Slab.BotX.As");
+        BenchmarkAssert.WithinPercent(7.3256, result.BottomX.ExactRequiredSpacing.ToInches(), TolerancePercent, label: "Slab.BotX.sReq");
+        BenchmarkAssert.WithinPercent(7.0, result.BottomX.RecommendedSpacing.ToInches(), TolerancePercent, label: "Slab.BotX.sRec");
+        Assert.Equal("#5 @ 7.0 in o.c.", result.BottomX.Callout);
+
+        BenchmarkAssert.WithinPercent(0.40648, result.BottomY.GoverningSteelAreaPerFootIn2, TolerancePercent, label: "Slab.BotY.As");
+        BenchmarkAssert.WithinPercent(9.1517, result.BottomY.ExactRequiredSpacing.ToInches(), TolerancePercent, label: "Slab.BotY.sReq");
+        BenchmarkAssert.WithinPercent(9.0, result.BottomY.RecommendedSpacing.ToInches(), TolerancePercent, label: "Slab.BotY.sRec");
+        Assert.Equal("#5 @ 9.0 in o.c.", result.BottomY.Callout);
+
+        Assert.Equal("None required", result.TopX.Callout);
+        Assert.Equal("None required", result.TopY.Callout);
+
+        // Verify ShellElementResult FEA integration (centroid sagging + corner node hogging over column)
+        double tMeters = Length.FromInches(8.0).Meters;
+        ShellStressPoint centroid = ShellStressPoint.FromSectionResultants(
+            0, 0, 0,
+            -12.0 * KipFtPerFtToNmPerM, -8.0 * KipFtPerFtToNmPerM, -3.0 * KipFtPerFtToNmPerM,
+            0, 0, tMeters);
+        ShellStressPoint cornerHogging = ShellStressPoint.FromSectionResultants(
+            0, 0, 0,
+            10.0 * KipFtPerFtToNmPerM, 6.0 * KipFtPerFtToNmPerM, 2.0 * KipFtPerFtToNmPerM,
+            0, 0, tMeters);
+
+        var shellResult = new ShellElementResult(
+            "SH-1",
+            ShellElementType.MindlinQuad4,
+            Length.FromInches(8.0),
+            Area.FromSquareMeters(1.0),
+            centroid,
+            new Dictionary<string, ShellStressPoint> { ["N1"] = cornerHogging });
+
+        Aci318SlabFlexureResult envelope = Aci318TwoWaySlab.EvaluateShellElementFlexure(
+            Concrete4000Psi(),
+            slabParams,
+            shellResult,
+            positiveMomentCausesBottomTension: false);
+
+        Assert.True(envelope.IsPassing);
+        BenchmarkAssert.WithinPercent(15.0, envelope.WoodArmerMoments.BottomMomentXKipFtPerFt, TolerancePercent, label: "ShellEnv.MxBot");
+        BenchmarkAssert.WithinPercent(-12.0, envelope.WoodArmerMoments.TopMomentXKipFtPerFt, TolerancePercent, label: "ShellEnv.MxTop");
+        Assert.True(envelope.TopX.GoverningSteelAreaPerFootIn2 > 0.0);
+
+        string traceText = envelope.Trace.FormatPlainText();
+        Assert.Contains("8.6.1.1", traceText, StringComparison.Ordinal);
+        Assert.Contains("8.7.2.2", traceText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AciSp17_InteriorColumnPunchingShearWithUnbalancedMoment_MatchesPublishedWithin05Percent()
+    {
+        // ACI SP-17 / PCA Notes interior column:
+        // c1 = c2 = 18 in, d = 6.75 in, f'c = 4000 psi, Vu = 125 kips, Mu1 = 50 kip-ft
+        // b1 = b2 = 24.75 in, b0 = 99.0 in, alpha_s = 40, beta = 1.0, lambda_s = 1.0
+        // vc = 4*sqrt(4000) = 252.982 psi, phi*vc = 189.737 psi, phi*Vc = 126.791 kips
+        // gamma_f = 0.600, gamma_v = 0.400, Jc = 69492.50 in^4, c_AB = 12.375 in
+        // v_direct = 187.056 psi, v_M = 42.738 psi, v_u,max = 229.794 psi, DCR = 1.2111 (requires shear reinf)
+        var parameters = new Aci318PunchingShearParameters
+        {
+            ColumnLocation = Aci318ColumnLocation.Interior,
+            ColumnDimensionC1 = Length.FromInches(18.0),
+            ColumnDimensionC2 = Length.FromInches(18.0),
+            EffectiveDepth = Length.FromInches(6.75),
+        };
+
+        var demands = new Aci318PunchingShearDemands
+        {
+            FactoredShear = Force.FromKips(125.0),
+            UnbalancedMoment1 = Moment.FromKipFeet(50.0),
+        };
+
+        Aci318PunchingShearResult result = Aci318TwoWaySlab.EvaluatePunchingShear(
+            Concrete4000Psi(),
+            parameters,
+            demands);
+
+        BenchmarkAssert.WithinPercent(24.75, result.CriticalSectionB1.ToInches(), TolerancePercent, label: "PunchInt.b1");
+        BenchmarkAssert.WithinPercent(99.0, result.CriticalPerimeterB0.ToInches(), TolerancePercent, label: "PunchInt.b0");
+        BenchmarkAssert.WithinPercent(40.0, result.AlphaS, 0.001, label: "PunchInt.alphaS");
+        BenchmarkAssert.WithinPercent(1.0, result.SizeEffectFactorLambdaS, 0.001, label: "PunchInt.lambdaS");
+        BenchmarkAssert.WithinPercent(252.982, result.GoverningConcreteShearStressVc.ToPsi(), TolerancePercent, label: "PunchInt.vc");
+        BenchmarkAssert.WithinPercent(189.737, result.DesignConcreteShearStressPhiVc.ToPsi(), TolerancePercent, label: "PunchInt.phiVcStress");
+        BenchmarkAssert.WithinPercent(126.791, result.DesignConcreteShearCapacityPhiVc.ToKips(), TolerancePercent, label: "PunchInt.phiVcForce");
+        BenchmarkAssert.WithinPercent(0.400, result.ShearTransferFactorGammaV1, TolerancePercent, label: "PunchInt.gammaV");
+        BenchmarkAssert.WithinPercent(69_492.50, result.PolarMomentOfInertiaJc1In4, TolerancePercent, label: "PunchInt.Jc");
+        BenchmarkAssert.WithinPercent(187.056, result.DirectShearStress.ToPsi(), TolerancePercent, label: "PunchInt.vDirect");
+        BenchmarkAssert.WithinPercent(42.738, result.MomentTransferShearStress1.ToPsi(), TolerancePercent, label: "PunchInt.vM1");
+        BenchmarkAssert.WithinPercent(229.794, result.MaxFactoredShearStress.ToPsi(), TolerancePercent, label: "PunchInt.vMax");
+        BenchmarkAssert.WithinPercent(1.2111, result.GoverningDcr, TolerancePercent, label: "PunchInt.DCR");
+
+        Assert.False(result.IsPassing);
+        Assert.True(result.RequiresShearReinforcement);
+        Assert.False(result.ExceedsMaxStudShearLimit);
+
+        string traceText = result.Trace.FormatPlainText();
+        Assert.Contains("22.6.4.1", traceText, StringComparison.Ordinal);
+        Assert.Contains("22.6.5.2", traceText, StringComparison.Ordinal);
+        Assert.Contains("8.4.4.2", traceText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AciSp17_EdgeColumnPunchingShearWithUnbalancedMoment_MatchesPublishedWithin05Percent()
+    {
+        // ACI SP-17 / PCA Notes edge column (3-sided critical section):
+        // c1 = 16 in (perp to edge), c2 = 16 in (parallel to edge), d = 6.75 in, f'c = 4000 psi
+        // Vu = 60 kips, Mu1 = 90 kip-ft (at critical section centroid)
+        // b1 = 19.375 in, b2 = 22.75 in, b0 = 61.50 in, alpha_s = 30
+        // gamma_v1 = 0.38089, c_AB = 6.1039 in, c_CD = 13.2711 in, Jc1 = 18255.87 in^4
+        // v_direct = 144.535 psi, v_u,AB = 282.073 psi, v_u,CD = -154.500 psi, v_u,max = 282.073 psi
+        var parameters = new Aci318PunchingShearParameters
+        {
+            ColumnLocation = Aci318ColumnLocation.Edge,
+            ColumnDimensionC1 = Length.FromInches(16.0),
+            ColumnDimensionC2 = Length.FromInches(16.0),
+            EffectiveDepth = Length.FromInches(6.75),
+        };
+
+        var demands = new Aci318PunchingShearDemands
+        {
+            FactoredShear = Force.FromKips(60.0),
+            UnbalancedMoment1 = Moment.FromKipFeet(90.0),
+        };
+
+        Aci318PunchingShearResult result = Aci318TwoWaySlab.EvaluatePunchingShear(
+            Concrete4000Psi(),
+            parameters,
+            demands);
+
+        BenchmarkAssert.WithinPercent(19.375, result.CriticalSectionB1.ToInches(), TolerancePercent, label: "PunchEdge.b1");
+        BenchmarkAssert.WithinPercent(22.75, result.CriticalSectionB2.ToInches(), TolerancePercent, label: "PunchEdge.b2");
+        BenchmarkAssert.WithinPercent(61.50, result.CriticalPerimeterB0.ToInches(), TolerancePercent, label: "PunchEdge.b0");
+        BenchmarkAssert.WithinPercent(30.0, result.AlphaS, 0.001, label: "PunchEdge.alphaS");
+        BenchmarkAssert.WithinPercent(0.38089, result.ShearTransferFactorGammaV1, TolerancePercent, label: "PunchEdge.gammaV");
+        BenchmarkAssert.WithinPercent(6.1039, result.CentroidDistanceCab1.ToInches(), TolerancePercent, label: "PunchEdge.cAB");
+        BenchmarkAssert.WithinPercent(13.2711, result.CentroidDistanceCcd1.ToInches(), TolerancePercent, label: "PunchEdge.cCD");
+        BenchmarkAssert.WithinPercent(18_255.87, result.PolarMomentOfInertiaJc1In4, TolerancePercent, label: "PunchEdge.Jc1");
+        BenchmarkAssert.WithinPercent(144.535, result.DirectShearStress.ToPsi(), TolerancePercent, label: "PunchEdge.vDirect");
+        BenchmarkAssert.WithinPercent(282.073, result.InteriorFaceShearStress.ToPsi(), TolerancePercent, label: "PunchEdge.vAB");
+        BenchmarkAssert.WithinPercent(-154.500, result.ExteriorFaceShearStress.ToPsi(), TolerancePercent, label: "PunchEdge.vCD");
+        BenchmarkAssert.WithinPercent(282.073, result.MaxFactoredShearStress.ToPsi(), TolerancePercent, label: "PunchEdge.vMax");
+        Assert.False(result.IsPassing);
+        Assert.True(result.RequiresShearReinforcement);
+    }
+
+    [Fact]
+    public void Aci318Section226_CornerColumnAndSizeEffectAspectRatioReduction_MatchClosedFormWithin05Percent()
+    {
+        // 1. Corner column (2-sided L-shaped critical section) with biaxial unbalanced moments:
+        //    c1 = c2 = 16 in, d = 6.75 in, f'c = 4000 psi, Vu = 28 kips, Mu1 = 20 kip-ft, Mu2 = 15 kip-ft
+        //    b1 = b2 = 19.375 in, b0 = 38.75 in, alpha_s = 20, gamma_v1 = gamma_v2 = 0.400
+        //    c_AB = 4.84375 in, Jc = 10724.47 in^4
+        //    v_u,A = 107.048 + 43.359 + 32.519 = 182.926 psi <= phi*vc = 189.737 psi (PASS)
+        var cornerParams = new Aci318PunchingShearParameters
+        {
+            ColumnLocation = Aci318ColumnLocation.Corner,
+            ColumnDimensionC1 = Length.FromInches(16.0),
+            ColumnDimensionC2 = Length.FromInches(16.0),
+            EffectiveDepth = Length.FromInches(6.75),
+        };
+
+        var cornerDemands = new Aci318PunchingShearDemands
+        {
+            FactoredShear = Force.FromKips(28.0),
+            UnbalancedMoment1 = Moment.FromKipFeet(20.0),
+            UnbalancedMoment2 = Moment.FromKipFeet(15.0),
+        };
+
+        Aci318PunchingShearResult cornerResult = Aci318TwoWaySlab.EvaluatePunchingShear(
+            Concrete4000Psi(),
+            cornerParams,
+            cornerDemands);
+
+        BenchmarkAssert.WithinPercent(38.75, cornerResult.CriticalPerimeterB0.ToInches(), TolerancePercent, label: "PunchCorner.b0");
+        BenchmarkAssert.WithinPercent(20.0, cornerResult.AlphaS, 0.001, label: "PunchCorner.alphaS");
+        BenchmarkAssert.WithinPercent(4.84375, cornerResult.CentroidDistanceCab1.ToInches(), TolerancePercent, label: "PunchCorner.cAB");
+        BenchmarkAssert.WithinPercent(10_724.47, cornerResult.PolarMomentOfInertiaJc1In4, TolerancePercent, label: "PunchCorner.Jc1");
+        BenchmarkAssert.WithinPercent(182.926, cornerResult.MaxFactoredShearStress.ToPsi(), TolerancePercent, label: "PunchCorner.vMax");
+        Assert.True(cornerResult.IsPassing);
+
+        // 2. Deep slab / mat foundation (d = 18 in > 10 in) with rectangular column (beta = 3.0):
+        //    lambda_s = sqrt(2 / (1 + 18/10)) = 0.845154
+        //    vc2 = (2 + 4/3) * 0.845154 * sqrt(4000) = 178.174 psi governs over vc1 = 4*lambda_s*sqrt(4000)
+        var deepMatParams = new Aci318PunchingShearParameters
+        {
+            ColumnLocation = Aci318ColumnLocation.Interior,
+            ColumnDimensionC1 = Length.FromInches(36.0),
+            ColumnDimensionC2 = Length.FromInches(12.0),
+            EffectiveDepth = Length.FromInches(18.0),
+            ApplySizeEffectFactor = true,
+        };
+
+        Aci318PunchingShearResult deepMatResult = Aci318TwoWaySlab.EvaluatePunchingShear(
+            Concrete4000Psi(),
+            deepMatParams,
+            new Aci318PunchingShearDemands { FactoredShear = Force.FromKips(350.0) });
+
+        BenchmarkAssert.WithinPercent(3.0, deepMatResult.ColumnAspectRatioBeta, 0.001, label: "PunchDeep.beta");
+        BenchmarkAssert.WithinPercent(0.845154, deepMatResult.SizeEffectFactorLambdaS, TolerancePercent, label: "PunchDeep.lambdaS");
+        BenchmarkAssert.WithinPercent(178.174, deepMatResult.GoverningConcreteShearStressVc.ToPsi(), TolerancePercent, label: "PunchDeep.vc2Governs");
+        Assert.Equal(deepMatResult.ConcreteShearStressVc2.Pascals, deepMatResult.GoverningConcreteShearStressVc.Pascals, precision: 6);
     }
 }
