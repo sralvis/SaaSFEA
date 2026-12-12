@@ -532,4 +532,256 @@ public sealed class Aci318Phase7Tests
         Assert.True(demandSvg.X > pad && demandSvg.X < svgW - pad);
         Assert.True(demandSvg.Y > pad && demandSvg.Y < svgH - pad);
     }
+
+    [Fact]
+    public void AciSp17_CombinedShearAndEquilibriumTorsion_MatchesClosedFormWithin05Percent()
+    {
+        // ACI SP-17 / PCA Notes rectangular beam under combined shear and equilibrium torsion:
+        // b_w = 16 in, h = 24 in, d = 21.5 in, cover = 1.5 in, #4 closed stirrups (d_bt = 0.50 in)
+        // f'c = 4000 psi, f_y = f_yt = 60 ksi, lambda = 1.0, theta = 45 deg
+        // Demands: V_u = 45 kips, T_u = 25 kip-ft (equilibrium torsion)
+        // Hand calculation:
+        //   A_cp = 384 in^2, p_cp = 80 in, x_1 = 12.5 in, y_1 = 20.5 in
+        //   A_oh = 256.25 in^2, A_o = 217.8125 in^2, p_h = 66.0 in
+        //   T_th = 9.7145 kip-ft, phi*T_th = 7.2859 kip-ft, T_cr = 38.8581 kip-ft, phi*T_cr = 29.1436 kip-ft
+        //   V_c = 43.5129 kips, v_u = 130.814 psi, v_tu = 177.373 psi
+        //   Eq. 22.7.7.1a combined stress = 220.394 psi vs phi*(v_c + 8*sqrt(f'c)) = 474.342 psi (DCR = 0.4646)
+        //   A_t/s = 0.015304 in^2/in, A_v/s = 0.012781 in^2/in, (A_v + 2*A_t)/s = 0.043388 in^2/in
+        //   s_max = min(66/8, 12) = 8.25 in
+        //   A_l,req = 1.0100 in^2, A_l,min = 1.0138 in^2 -> A_l,gov = 1.0138 in^2
+        var parameters = new Aci318TorsionParameters
+        {
+            WebWidth = Length.FromInches(16.0),
+            OverallDepth = Length.FromInches(24.0),
+            EffectiveDepth = Length.FromInches(21.5),
+            ClearCover = Length.FromInches(1.5),
+            StirrupBarDiameter = Aci318RebarCatalog.No4.Diameter,
+            LongitudinalYieldStrength = Stress.FromKsi(60.0),
+            TransverseYieldStrength = Stress.FromKsi(60.0),
+            CompressionStrutAngleDegrees = 45.0,
+            TorsionType = Aci318TorsionType.Equilibrium,
+            ProvidedSingleLegStirrupArea = Aci318RebarCatalog.No4.Area,
+            ProvidedStirrupSpacing = Length.FromInches(8.0),
+            ProvidedLongitudinalTorsionSteelArea = Area.FromSquareInches(1.24), // 4-#5
+        };
+
+        Aci318TorsionShearResult result = Aci318TorsionAndDeflection.EvaluateTorsionAndShear(
+            Concrete4000Psi(),
+            parameters,
+            Moment.FromKipFeet(25.0),
+            Force.FromKips(45.0));
+
+        Assert.True(result.IsTorsionRequired);
+        Assert.False(result.WasReducedForCompatibility);
+        Assert.False(result.ExceedsCrossSectionLimit);
+        Assert.True(result.IsPassing);
+
+        BenchmarkAssert.WithinPercent(384.0, result.AreaEnclosedByOutsidePerimeterAcp.ToSquareInches(), TolerancePercent, label: "Torsion.Acp");
+        BenchmarkAssert.WithinPercent(80.0, result.OutsidePerimeterPcp.ToInches(), TolerancePercent, label: "Torsion.Pcp");
+        BenchmarkAssert.WithinPercent(256.25, result.ClosedStirrupAreaAoh.ToSquareInches(), TolerancePercent, label: "Torsion.Aoh");
+        BenchmarkAssert.WithinPercent(217.8125, result.ShearFlowAreaAo.ToSquareInches(), TolerancePercent, label: "Torsion.Ao");
+        BenchmarkAssert.WithinPercent(66.0, result.ClosedStirrupPerimeterPh.ToInches(), TolerancePercent, label: "Torsion.Ph");
+
+        BenchmarkAssert.WithinPercent(9.7145, result.ThresholdTorsionTth.ToKipFeet(), TolerancePercent, label: "Torsion.Tth");
+        BenchmarkAssert.WithinPercent(7.2859, result.DesignThresholdTorsionPhiTth.ToKipFeet(), TolerancePercent, label: "Torsion.PhiTth");
+        BenchmarkAssert.WithinPercent(38.8581, result.CrackingTorsionTcr.ToKipFeet(), TolerancePercent, label: "Torsion.Tcr");
+        BenchmarkAssert.WithinPercent(29.1436, result.DesignCrackingTorsionPhiTcr.ToKipFeet(), TolerancePercent, label: "Torsion.PhiTcr");
+
+        BenchmarkAssert.WithinPercent(43.5129, result.ConcreteShearStrengthVc.ToKips(), TolerancePercent, label: "Torsion.Vc");
+        BenchmarkAssert.WithinPercent(130.814, result.ShearStressVu.ToPsi(), TolerancePercent, label: "Torsion.vu");
+        BenchmarkAssert.WithinPercent(177.373, result.TorsionalStressVtu.ToPsi(), TolerancePercent, label: "Torsion.vtu");
+        BenchmarkAssert.WithinPercent(220.394, result.CombinedShearTorsionStress.ToPsi(), TolerancePercent, label: "Torsion.vComb");
+        BenchmarkAssert.WithinPercent(474.342, result.MaxAllowableCombinedStress.ToPsi(), TolerancePercent, label: "Torsion.vMax");
+        BenchmarkAssert.WithinPercent(0.4646, result.CrossSectionStressDcr, TolerancePercent, label: "Torsion.CrossSectionDcr");
+
+        BenchmarkAssert.WithinPercent(0.015304, result.RequiredTorsionStirrupRatioAtOverSIn2PerIn, TolerancePercent, label: "Torsion.AtOverS");
+        BenchmarkAssert.WithinPercent(0.012781, result.RequiredShearStirrupRatioAvOverSIn2PerIn, TolerancePercent, label: "Torsion.AvOverS");
+        BenchmarkAssert.WithinPercent(0.043388, result.GoverningCombinedStirrupRatioIn2PerIn, TolerancePercent, label: "Torsion.CombinedRatio");
+        BenchmarkAssert.WithinPercent(8.25, result.MaxTorsionStirrupSpacing.ToInches(), TolerancePercent, label: "Torsion.sMax");
+
+        BenchmarkAssert.WithinPercent(1.0100, result.RequiredLongitudinalTorsionSteelStrength.ToSquareInches(), TolerancePercent, label: "Torsion.AlReq");
+        BenchmarkAssert.WithinPercent(1.0138, result.MinimumLongitudinalTorsionSteel.ToSquareInches(), TolerancePercent, label: "Torsion.AlMin");
+        BenchmarkAssert.WithinPercent(1.0138, result.GoverningLongitudinalTorsionSteel.ToSquareInches(), TolerancePercent, label: "Torsion.AlGov");
+
+        Assert.NotNull(result.ProvidedStirrupDcr);
+        Assert.NotNull(result.ProvidedLongitudinalSteelDcr);
+        BenchmarkAssert.WithinPercent(0.043388 / 0.050, result.ProvidedStirrupDcr.Value, TolerancePercent, label: "Torsion.ProvStirrupDcr");
+        BenchmarkAssert.WithinPercent(1.0138 / 1.24, result.ProvidedLongitudinalSteelDcr.Value, TolerancePercent, label: "Torsion.ProvAlDcr");
+
+        string traceText = result.Trace.FormatPlainText();
+        Assert.Contains("22.7.4.1", traceText, StringComparison.Ordinal);
+        Assert.Contains("22.7.5.1", traceText, StringComparison.Ordinal);
+        Assert.Contains("22.7.7.1a", traceText, StringComparison.Ordinal);
+        Assert.Contains("22.7.6.1a", traceText, StringComparison.Ordinal);
+        Assert.Contains("22.7.6.1b", traceText, StringComparison.Ordinal);
+        Assert.Contains("9.6.4.3", traceText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AciSp17_CompatibilityTorsionSpandrelAndOverstressedSection_RespectCodeLimits()
+    {
+        // Spandrel L-beam with 1 overhanging flange (h_f = 6 in, overhang capped at min(24-6, 4*6) = 18 in per §9.2.4.4)
+        // A_cp = 14*24 + 18*6 = 444 in^2, p_cp = 2*(14+24) + 2*18 = 112 in
+        // phi*T_cr = 0.75 * 4 * sqrt(4000) * (444^2 / 112) / 12000 = 27.8304 kip-ft
+        var spandrelParams = new Aci318TorsionParameters
+        {
+            WebWidth = Length.FromInches(14.0),
+            OverallDepth = Length.FromInches(24.0),
+            EffectiveDepth = Length.FromInches(21.5),
+            OverhangingFlangeCount = 1,
+            OverhangingFlangeWidth = Length.FromInches(24.0),
+            FlangeThickness = Length.FromInches(6.0),
+            TorsionType = Aci318TorsionType.Compatibility,
+        };
+
+        Aci318TorsionShearResult compatResult = Aci318TorsionAndDeflection.EvaluateTorsionAndShear(
+            Concrete4000Psi(),
+            spandrelParams,
+            Moment.FromKipFeet(45.0),
+            Force.FromKips(30.0));
+
+        Assert.True(compatResult.IsTorsionRequired);
+        Assert.True(compatResult.WasReducedForCompatibility);
+        BenchmarkAssert.WithinPercent(444.0, compatResult.AreaEnclosedByOutsidePerimeterAcp.ToSquareInches(), TolerancePercent, label: "Spandrel.Acp");
+        BenchmarkAssert.WithinPercent(112.0, compatResult.OutsidePerimeterPcp.ToInches(), TolerancePercent, label: "Spandrel.Pcp");
+        BenchmarkAssert.WithinPercent(27.8304, compatResult.DesignCrackingTorsionPhiTcr.ToKipFeet(), TolerancePercent, label: "Spandrel.PhiTcr");
+        BenchmarkAssert.WithinPercent(27.8304, compatResult.DesignTorsion.ToKipFeet(), TolerancePercent, label: "Spandrel.TuDesign");
+
+        // Below threshold torsion (T_u < phi*T_th): torsion may be neglected per Section 22.7.1.1
+        Aci318TorsionShearResult neglectedResult = Aci318TorsionAndDeflection.EvaluateTorsionAndShear(
+            Concrete4000Psi(),
+            spandrelParams,
+            Moment.FromKipFeet(4.0),
+            Force.FromKips(20.0));
+
+        Assert.False(neglectedResult.IsTorsionRequired);
+        Assert.Equal(0.0, neglectedResult.RequiredTorsionStirrupRatioAtOverSIn2PerIn);
+        Assert.Equal(0.0, neglectedResult.GoverningLongitudinalTorsionSteel.SquareMeters);
+
+        // Overstressed small section under heavy equilibrium torsion must fail Eq. 22.7.7.1a
+        var smallSection = new Aci318TorsionParameters
+        {
+            WebWidth = Length.FromInches(12.0),
+            OverallDepth = Length.FromInches(18.0),
+            EffectiveDepth = Length.FromInches(15.5),
+            TorsionType = Aci318TorsionType.Equilibrium,
+        };
+
+        Aci318TorsionShearResult overstressed = Aci318TorsionAndDeflection.EvaluateTorsionAndShear(
+            Concrete4000Psi(),
+            smallSection,
+            Moment.FromKipFeet(45.0),
+            Force.FromKips(40.0));
+
+        Assert.True(overstressed.ExceedsCrossSectionLimit);
+        Assert.True(overstressed.CrossSectionStressDcr > 1.0);
+        Assert.False(overstressed.IsPassing);
+    }
+
+    [Fact]
+    public void AciSp17_Section242CrackedDeflection_BischoffIeAndLongTermMultiplier_MatchWithin05Percent()
+    {
+        // ACI 318-19 / SP-17 simply supported rectangular beam deflection benchmark:
+        // L = 24 ft (288 in), b_w = 12 in, h = 24 in, d = 21.5 in, A_s = 3.16 in^2 (4-#8), A'_s = 0
+        // f'c = 4000 psi, E_c = 3605.00 ksi, n = 8.0444, f_r = 474.34 psi
+        // M_D = 60 kip-ft, M_L = 50 kip-ft (M_D+L = 110 kip-ft), duration = 60 mo (xi = 2.0)
+        // Hand calculation:
+        //   I_g = 13,824 in^4, M_cr = 45.5368 kip-ft, 2/3*M_cr = 30.3579 kip-ft
+        //   c_cr = 7.6580 in, I_cr = 6667.12 in^4
+        //   Bischoff I_e,D = 7685.75 in^4, I_e,D+L = 6940.81 in^4
+        //   Delta_i,D = 0.22452 in, Delta_i,D+L = 0.45580 in, Delta_i,L = 0.23128 in
+        //   lambda_delta = 2.0, Delta_lt = 0.44904 in, Delta_total,post = 0.68032 in
+        var input = new Aci318DeflectionInput
+        {
+            SpanLength = Length.FromFeet(24.0),
+            WebWidth = Length.FromInches(12.0),
+            OverallDepth = Length.FromInches(24.0),
+            EffectiveDepth = Length.FromInches(21.5),
+            TensionSteelArea = Area.FromSquareInches(3.16),
+            ServiceDeadMoment = Moment.FromKipFeet(60.0),
+            ServiceLiveMoment = Moment.FromKipFeet(50.0),
+            SustainedDurationMonths = 60.0,
+            SupportCondition = Aci318DeflectionSupportCondition.SimplySupportedUniform,
+            LiveLoadDeflectionLimitRatio = 360.0,
+            TotalDeflectionLimitRatio = 240.0,
+        };
+
+        Aci318DeflectionResult result = Aci318TorsionAndDeflection.EvaluateCrackedDeflection(
+            Concrete4000Psi(),
+            input);
+
+        Assert.True(result.IsCrackedUnderDeadLoad);
+        Assert.True(result.IsCrackedUnderDeadPlusLive);
+        Assert.True(result.IsPassing);
+
+        BenchmarkAssert.WithinPercent(3605.00, result.ConcreteElasticModulusEc.ToKsi(), TolerancePercent, label: "Defl.Ec");
+        BenchmarkAssert.WithinPercent(8.0444, result.ModularRatioN, TolerancePercent, label: "Defl.n");
+        BenchmarkAssert.WithinPercent(474.342, result.ModulusOfRuptureFr.ToPsi(), TolerancePercent, label: "Defl.fr");
+        BenchmarkAssert.WithinPercent(13824.0, result.GrossMomentOfInertiaIg.ToInchesToFourth(), TolerancePercent, label: "Defl.Ig");
+        BenchmarkAssert.WithinPercent(45.5368, result.CrackingMomentMcr.ToKipFeet(), TolerancePercent, label: "Defl.Mcr");
+        BenchmarkAssert.WithinPercent(7.6580, result.CrackedNeutralAxisDepth.ToInches(), TolerancePercent, label: "Defl.cCr");
+        BenchmarkAssert.WithinPercent(6667.12, result.CrackedMomentOfInertiaIcr.ToInchesToFourth(), TolerancePercent, label: "Defl.Icr");
+        BenchmarkAssert.WithinPercent(7685.75, result.EffectiveMomentOfInertiaDead.ToInchesToFourth(), TolerancePercent, label: "Defl.IeD");
+        BenchmarkAssert.WithinPercent(6940.81, result.EffectiveMomentOfInertiaDeadPlusLive.ToInchesToFourth(), TolerancePercent, label: "Defl.IeDL");
+
+        BenchmarkAssert.WithinPercent(0.22452, result.ImmediateDeadDeflection.ToInches(), TolerancePercent, label: "Defl.DeltaD");
+        BenchmarkAssert.WithinPercent(0.45580, result.ImmediateDeadPlusLiveDeflection.ToInches(), TolerancePercent, label: "Defl.DeltaDL");
+        BenchmarkAssert.WithinPercent(0.23128, result.ImmediateLiveDeflection.ToInches(), TolerancePercent, label: "Defl.DeltaL");
+        BenchmarkAssert.WithinPercent(2.0, result.LongTermMultiplierLambdaDelta, TolerancePercent, label: "Defl.LambdaDelta");
+        BenchmarkAssert.WithinPercent(0.44904, result.AdditionalLongTermDeflection.ToInches(), TolerancePercent, label: "Defl.DeltaLt");
+        BenchmarkAssert.WithinPercent(0.68032, result.TotalPostAttachmentDeflection.ToInches(), TolerancePercent, label: "Defl.DeltaPost");
+
+        BenchmarkAssert.WithinPercent(0.800, result.AllowableLiveLoadDeflection.ToInches(), TolerancePercent, label: "Defl.AllowL");
+        BenchmarkAssert.WithinPercent(1.200, result.AllowableTotalDeflection.ToInches(), TolerancePercent, label: "Defl.AllowTotal");
+
+        string traceText = result.Trace.FormatPlainText();
+        Assert.Contains("24.2.3.5a", traceText, StringComparison.Ordinal);
+        Assert.Contains("24.2.3.5b", traceText, StringComparison.Ordinal);
+        Assert.Contains("24.2.4.1", traceText, StringComparison.Ordinal);
+        Assert.Contains("24.2.2", traceText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Aci318Section242_DoublyReinforcedLambdaDeltaAndUncrackedThreshold_VerifyExactBehavior()
+    {
+        // Verify Table 24.2.4.1.3 exact published time-dependent factor xi points
+        Assert.Equal(1.0, Aci318TorsionAndDeflection.ComputeTimeDependentFactorXi(3.0), precision: 6);
+        Assert.Equal(1.2, Aci318TorsionAndDeflection.ComputeTimeDependentFactorXi(6.0), precision: 6);
+        Assert.Equal(1.4, Aci318TorsionAndDeflection.ComputeTimeDependentFactorXi(12.0), precision: 6);
+        Assert.Equal(2.0, Aci318TorsionAndDeflection.ComputeTimeDependentFactorXi(60.0), precision: 6);
+        Assert.Equal(2.0, Aci318TorsionAndDeflection.ComputeTimeDependentFactorXi(120.0), precision: 6);
+
+        // Doubly reinforced beam with A'_s = 1.20 in^2 (2-#7 at d' = 2.5 in) and 12-month duration:
+        // rho' = 1.20 / (12 * 21.5) = 0.00465116, xi = 1.4 -> lambda_delta = 1.4 / (1 + 50 * 0.00465116) = 1.13585
+        // Also test uncracked dead load (M_D = 20 kip-ft <= 2/3 * M_cr = 30.36 kip-ft -> I_e,D = I_g)
+        var input = new Aci318DeflectionInput
+        {
+            SpanLength = Length.FromFeet(24.0),
+            WebWidth = Length.FromInches(12.0),
+            OverallDepth = Length.FromInches(24.0),
+            EffectiveDepth = Length.FromInches(21.5),
+            TensionSteelArea = Area.FromSquareInches(3.16),
+            CompressionSteelArea = Area.FromSquareInches(1.20),
+            CompressionSteelDepth = Length.FromInches(2.5),
+            ServiceDeadMoment = Moment.FromKipFeet(20.0),
+            ServiceLiveMoment = Moment.FromKipFeet(25.0),
+            SustainedDurationMonths = 12.0,
+        };
+
+        Aci318DeflectionResult result = Aci318TorsionAndDeflection.EvaluateCrackedDeflection(
+            Concrete4000Psi(),
+            input);
+
+        Assert.False(result.IsCrackedUnderDeadLoad);
+        Assert.True(result.IsCrackedUnderDeadPlusLive);
+        BenchmarkAssert.WithinPercent(
+            result.GrossMomentOfInertiaIg.ToInchesToFourth(),
+            result.EffectiveMomentOfInertiaDead.ToInchesToFourth(),
+            0.001,
+            label: "Defl.UncrackedIeEqualsIg");
+        BenchmarkAssert.WithinPercent(0.0046512, result.CompressionSteelRatioRhoPrime, TolerancePercent, label: "Defl.RhoPrime");
+        BenchmarkAssert.WithinPercent(1.4, result.TimeDependentFactorXi, 0.001, label: "Defl.Xi12Mo");
+        BenchmarkAssert.WithinPercent(1.13585, result.LongTermMultiplierLambdaDelta, TolerancePercent, label: "Defl.LambdaDeltaDoubly");
+        Assert.True(result.IsPassing);
+    }
 }
