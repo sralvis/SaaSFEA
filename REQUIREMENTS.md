@@ -23,7 +23,7 @@
 | `FR-4.3` | Printable/PDF engineering calculation reports with blank `Author / Checked By: _______________` blocks | `SaaSFEA.Web` | Phase 6 | Implemented |
 | `FR-4.4` | Standalone `/tools/` widget extraction (2D Beam, Section Lookup, 2D Truss) | `SaaSFEA.Web` | Phase 6 | Implemented |
 | `FR-4.5` | Advanced ACI 318-19 concrete design: auto-rebar sizing, biaxial $P-M_x-M_y$ & slenderness, torsion + shear, cracked deflection ($I_e, \lambda_\Delta$), Wood-Armer slab & punching shear, and interactive SVG P-M / rebar diagrams | `SaaSFEA.Core` & `SaaSFEA.Web` | Phase 7 | Planned (Overnight `beta`) |
-| `FR-1.7` | Unified ecosystem theme (`TheAlvisZone`, `theEngineeringZone`, `SaaSBridge`) with `Inter`/`Plus Jakarta Sans`/`JetBrains Mono`, shared `tez_theme` Dark/Light toggle, and reactive Three.js palette | `SaaSFEA.Web` | Phase 7 | Planned (Overnight `master`) |
+| `FR-1.7` | Unified ecosystem theme (`TheAlvisZone`, `theEngineeringZone`, `SaaSBridge`) with `Inter`/`Plus Jakarta Sans`/`JetBrains Mono`, shared `tez_theme` Dark/Light toggle, and reactive Three.js palette | `SaaSFEA.Web` | Phase 7 | Implemented |
 | `NFR-1.1` | Zero warnings under `dotnet build -p:TreatWarningsAsErrors=true` and 100% green `dotnet test` gate | Solution-wide | All | Active |
 | `NFR-1.2` | Hardened static Nginx container (`read_only: true`, `cap_drop: [ALL]`) | `nginx.conf` | Phase 1 | In Progress |
 | `NFR-1.3` | Dedicated Web Worker solver offloading (`BrowserSolverWorkerBridge` / `solverWorker.js` with binary typed-array transfer, live progress, and instant cancellation) to preserve 60fps main-thread WebGL rendering | `SaaSFEA.Web` | Phase 5 | Implemented |

@@ -69,7 +69,7 @@
 
 .ez-export-fmt-btn.active {
     border-color: var(--ez-accent);
-    background-color: rgba(56, 189, 248, 0.12);
+    background-color: var(--ez-accent-soft);
 }
 
 .ez-dropzone {
@@ -89,7 +89,7 @@
 
 .ez-dropzone:hover {
     border-color: var(--ez-accent);
-    background-color: rgba(56, 189, 248, 0.06);
+    background-color: var(--ez-accent-hover-soft);
 }
 
 .ez-dropzone-title {

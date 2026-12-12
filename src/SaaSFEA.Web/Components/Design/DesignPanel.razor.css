@@ -43,25 +43,25 @@
 
 .ez-dcr-pill.dcr-low {
     background-color: rgba(34, 197, 94, 0.16);
-    color: #4ade80;
+    color: var(--ez-dcr-low-text);
     border: 1px solid rgba(34, 197, 94, 0.4);
 }
 
 .ez-dcr-pill.dcr-mid {
     background-color: rgba(132, 204, 22, 0.16);
-    color: #bef264;
+    color: var(--ez-dcr-mid-text);
     border: 1px solid rgba(132, 204, 22, 0.4);
 }
 
 .ez-dcr-pill.dcr-warn {
     background-color: rgba(245, 158, 11, 0.18);
-    color: #fbbf24;
+    color: var(--ez-dcr-warn-text);
     border: 1px solid rgba(245, 158, 11, 0.45);
 }
 
 .ez-dcr-pill.dcr-fail {
     background-color: rgba(239, 68, 68, 0.2);
-    color: #fca5a5;
+    color: var(--ez-dcr-fail-text);
     border: 1px solid rgba(239, 68, 68, 0.55);
 }
 
@@ -156,7 +156,7 @@
 .ez-trace-body {
     padding: 8px 12px 10px 30px;
     border-top: 1px solid var(--ez-border);
-    background-color: rgba(15, 23, 42, 0.55);
+    background-color: var(--ez-bg-secondary);
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -192,7 +192,7 @@
     min-height: 0;
     overflow-y: auto;
     padding: 14px;
-    background-color: #1e293b;
+    background-color: var(--ez-bg-canvas);
 }
 
 .ez-print-report {

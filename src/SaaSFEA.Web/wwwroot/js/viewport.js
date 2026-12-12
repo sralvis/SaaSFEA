@@ -8,14 +8,17 @@ import { OrbitControls } from "../lib/three/OrbitControls.js";
 const viewportInstances = new WeakMap();
 
 const DEFAULT_THEME = {
-    bgPrimary: "#0f172a",
-    bgSecondary: "#1e293b",
-    bgElevated: "#334155",
-    border: "#334155",
-    textPrimary: "#f8fafc",
+    bgPrimary: "#0b0f19",
+    bgSecondary: "#111827",
+    bgElevated: "#1e293b",
+    border: "#1e293b",
+    gridMajor: "#334155",
+    gridMinor: "#1e293b",
+    textPrimary: "#f1f5f9",
     textSecondary: "#94a3b8",
-    accent: "#38bdf8",
-    accentHover: "#0ea5e9",
+    accent: "#3b82f6",
+    accentHover: "#2563eb",
+    accentCyan: "#06b6d4",
     success: "#22c55e",
     warning: "#f59e0b",
     danger: "#ef4444",
@@ -69,10 +72,13 @@ function readThemePalette(el) {
         bgSecondary: readVar("--ez-bg-secondary", DEFAULT_THEME.bgSecondary),
         bgElevated: readVar("--ez-bg-elevated", DEFAULT_THEME.bgElevated),
         border: readVar("--ez-border", DEFAULT_THEME.border),
+        gridMajor: readVar("--ez-grid-major", DEFAULT_THEME.gridMajor),
+        gridMinor: readVar("--ez-grid-minor", DEFAULT_THEME.gridMinor),
         textPrimary: readVar("--ez-text-primary", DEFAULT_THEME.textPrimary),
         textSecondary: readVar("--ez-text-secondary", DEFAULT_THEME.textSecondary),
         accent: readVar("--ez-accent", DEFAULT_THEME.accent),
         accentHover: readVar("--ez-accent-hover", DEFAULT_THEME.accentHover),
+        accentCyan: readVar("--ez-accent-cyan", DEFAULT_THEME.accentCyan),
         success: readVar("--ez-success", DEFAULT_THEME.success),
         warning: readVar("--ez-warning", DEFAULT_THEME.warning),
         danger: readVar("--ez-danger", DEFAULT_THEME.danger),
@@ -83,6 +89,7 @@ function readThemePalette(el) {
             textPrimary: readHexStr("--ez-text-primary", DEFAULT_THEME.textPrimary),
             textSecondary: readHexStr("--ez-text-secondary", DEFAULT_THEME.textSecondary),
             accent: readHexStr("--ez-accent", DEFAULT_THEME.accent),
+            accentCyan: readHexStr("--ez-accent-cyan", DEFAULT_THEME.accentCyan),
             success: readHexStr("--ez-success", DEFAULT_THEME.success),
             warning: readHexStr("--ez-warning", DEFAULT_THEME.warning),
             danger: readHexStr("--ez-danger", DEFAULT_THEME.danger),
@@ -404,7 +411,7 @@ function buildGridGroup(state) {
     const clampedHalf = Math.min(Math.max(halfSpan, spacing * 10), spacing * 60);
     const divisions = Math.max(2, Math.round((clampedHalf * 2) / spacing));
 
-    const grid = new THREE.GridHelper(clampedHalf * 2, divisions, theme.border, theme.bgElevated);
+    const grid = new THREE.GridHelper(clampedHalf * 2, divisions, theme.gridMajor, theme.gridMinor);
     const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
     for (let i = 0; i < mats.length; i++) {
         mats[i].transparent = true;
@@ -1932,6 +1939,9 @@ export function refreshTheme(containerEl) {
     state.scene.background = state.theme.bgPrimary;
     buildGridGroup(state);
     rebuildSceneMeshes(state);
+    if (state.renderer) {
+        state.renderer.render(state.scene, state.activeCamera);
+    }
 }
 
 export function disposeViewport(containerEl) {

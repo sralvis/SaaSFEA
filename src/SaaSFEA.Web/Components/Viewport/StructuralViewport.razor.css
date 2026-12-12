@@ -216,7 +216,7 @@
     font-weight: 700;
     padding: 1px 6px;
     border-radius: 4px;
-    background-color: rgba(56, 189, 248, 0.15);
+    background-color: var(--ez-accent-soft);
     color: var(--ez-accent);
 }
 

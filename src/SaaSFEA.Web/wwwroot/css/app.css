@@ -1,6 +1,6 @@
 /* SaaSFEA Application Shell Stylesheet
-   Consumes theEngineeringZone CSS custom properties (--ez-*) defined by /css/theme.css
-   (with localhost fallback variables in index.html). Zero duplicate :root theme tokens. */
+   Consumes the unified ecosystem CSS custom properties (--ez-*) defined in index.html
+   for :root.dark and :root:not(.dark). */
 
 *, *::before, *::after {
     box-sizing: border-box;
@@ -14,10 +14,16 @@ html, body {
     overflow: hidden;
     background-color: var(--ez-bg-primary);
     color: var(--ez-text-primary);
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 13px;
     line-height: 1.4;
     -webkit-font-smoothing: antialiased;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+h1, h2, h3, h4, .ez-heading, .ez-tool-title, .ez-modal-title {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    letter-spacing: -0.015em;
 }
 
 #app {
@@ -81,29 +87,30 @@ button, input, select, textarea {
 }
 
 .ez-btn-primary {
-    background-color: var(--ez-accent);
+    background: linear-gradient(135deg, var(--ez-accent) 0%, var(--ez-accent-hover) 100%);
     border-color: var(--ez-accent);
-    color: var(--ez-bg-primary);
+    color: #ffffff;
     font-weight: 600;
+    box-shadow: 0 2px 10px rgba(59, 130, 246, 0.22);
 }
 
 .ez-btn-primary:hover:not(:disabled) {
-    background-color: var(--ez-accent-hover);
+    background: linear-gradient(135deg, var(--ez-accent-hover) 0%, var(--ez-accent-cyan) 100%);
     border-color: var(--ez-accent-hover);
-    color: var(--ez-bg-primary);
+    color: #ffffff;
 }
 
 .ez-btn-danger {
     background-color: rgba(239, 68, 68, 0.16);
     border-color: rgba(239, 68, 68, 0.45);
-    color: #fca5a5;
+    color: var(--ez-danger-text);
     font-weight: 600;
 }
 
 .ez-btn-danger:hover:not(:disabled) {
     background-color: rgba(239, 68, 68, 0.28);
     border-color: var(--ez-danger);
-    color: #fee2e2;
+    color: var(--ez-danger-text-hover);
 }
 
 .ez-btn-ghost {
@@ -168,7 +175,7 @@ button, input, select, textarea {
 
 .ez-segmented-btn.active {
     background-color: var(--ez-accent);
-    color: var(--ez-bg-primary);
+    color: #ffffff;
 }
 
 /* Status Badges */
@@ -229,8 +236,8 @@ button, input, select, textarea {
     font-weight: 600;
     text-align: left;
     padding: 6px 10px;
-    border-bottom: 1px solid var(--ez-border);
-    border-right: 1px solid var(--ez-border);
+    border-bottom: 1px solid var(--ez-border-strong);
+    border-right: 1px solid var(--ez-border-strong);
     white-space: nowrap;
 }
 
@@ -243,15 +250,95 @@ button, input, select, textarea {
 }
 
 .ez-table tr:hover td {
-    background-color: rgba(56, 189, 248, 0.07);
+    background-color: var(--ez-accent-hover-soft);
 }
 
 .ez-table tr.selected td {
-    background-color: rgba(56, 189, 248, 0.16);
+    background-color: var(--ez-accent-soft);
 }
 
-.ez-mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+.ez-mono,
+code,
+pre,
+.ez-badge,
+.ez-step-num {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Shared Brand, Beta Badge & Theme Toggle Primitives */
+.ez-brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: linear-gradient(135deg, var(--ez-accent) 0%, var(--ez-accent-cyan) 100%);
+    color: #ffffff;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.25);
+}
+
+.ez-brand-name {
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    font-size: 14.5px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    background: var(--ez-brand-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.ez-beta-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(162, 28, 175, 0.16));
+    color: var(--ez-warning);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    flex-shrink: 0;
+}
+
+.ez-beta-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #f59e0b, #a855f7);
+    animation: ezBetaPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes ezBetaPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+.ez-theme-toggle {
+    gap: 5px;
+    padding: 0 9px;
+}
+
+.ez-theme-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.ez-icon-sun {
+    color: #fbbf24;
+}
+
+.ez-icon-moon {
+    color: var(--ez-accent);
 }
 
 /* Modal Backdrop */

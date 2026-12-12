@@ -15,32 +15,133 @@
         })();
     </script>
     <script type="importmap"></script>
-    <!-- Minimal dark-mode CSS-variable fallback for standalone localhost; /css/theme.css overrides in production -->
+    <!-- Google Fonts: Inter (300-800), Plus Jakarta Sans (700-800), JetBrains Mono (400-700) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0f19'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h18' stroke='%233b82f6' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+
+    <!-- Unified Ecosystem Theme Tokens (TheAlvisZone / theEngineeringZone / SaaSBridge) -->
     <style>
-        :root {
-            --ez-bg-primary: #0f172a;
-            --ez-bg-secondary: #1e293b;
-            --ez-bg-elevated: #334155;
-            --ez-border: #334155;
-            --ez-text-primary: #f8fafc;
+        :root.dark {
+            --ez-bg-canvas: #050608;
+            --ez-bg-primary: #0b0f19;
+            --ez-bg-secondary: #111827;
+            --ez-bg-elevated: #1e293b;
+            --ez-border: #1e293b;
+            --ez-border-strong: #334155;
+            --ez-text-primary: #f1f5f9;
             --ez-text-secondary: #94a3b8;
-            --ez-accent: #38bdf8;
-            --ez-accent-hover: #0ea5e9;
+            --ez-accent: #3b82f6;
+            --ez-accent-hover: #2563eb;
+            --ez-accent-cyan: #06b6d4;
+            --ez-accent-soft: rgba(59, 130, 246, 0.14);
+            --ez-accent-hover-soft: rgba(59, 130, 246, 0.06);
+            --ez-brand-gradient: linear-gradient(98deg, #34d399 0%, #38bdf8 16%, #60a5fa 38%, #3b82f6 60%, #2563eb 82%, #a21caf 100%);
+            --ez-toolbar-bg: rgba(11, 15, 25, 0.85);
+            --ez-readonly-bg: rgba(30, 41, 59, 0.48);
+            --ez-grid-major: #334155;
+            --ez-grid-minor: #1e293b;
+            --ez-grid-dot: rgba(59, 130, 246, 0.12);
+            --ez-glow-radial: radial-gradient(circle at 50% 25%, rgba(37, 99, 235, 0.12) 0%, rgba(14, 165, 233, 0.05) 45%, transparent 70%);
             --ez-success: #22c55e;
             --ez-warning: #f59e0b;
             --ez-danger: #ef4444;
+            --ez-danger-text: #fca5a5;
+            --ez-danger-text-hover: #fee2e2;
+            --ez-dcr-low-text: #4ade80;
+            --ez-dcr-mid-text: #bef264;
+            --ez-dcr-warn-text: #fbbf24;
+            --ez-dcr-fail-text: #fca5a5;
         }
+
+        :root:not(.dark) {
+            --ez-bg-canvas: #f1f5f9;
+            --ez-bg-primary: #f8fafc;
+            --ez-bg-secondary: #ffffff;
+            --ez-bg-elevated: #f1f5f9;
+            --ez-border: #cbd5e1;
+            --ez-border-strong: #94a3b8;
+            --ez-text-primary: #0f172a;
+            --ez-text-secondary: #475569;
+            --ez-accent: #2563eb;
+            --ez-accent-hover: #1d4ed8;
+            --ez-accent-cyan: #0891b2;
+            --ez-accent-soft: rgba(37, 99, 235, 0.12);
+            --ez-accent-hover-soft: rgba(37, 99, 235, 0.05);
+            --ez-brand-gradient: linear-gradient(98deg, #059669 0%, #0284c7 18%, #2563eb 55%, #1d4ed8 78%, #86198f 100%);
+            --ez-toolbar-bg: rgba(255, 255, 255, 0.88);
+            --ez-readonly-bg: rgba(226, 232, 240, 0.65);
+            --ez-grid-major: #94a3b8;
+            --ez-grid-minor: #cbd5e1;
+            --ez-grid-dot: rgba(37, 99, 235, 0.14);
+            --ez-glow-radial: radial-gradient(circle at 50% 25%, rgba(37, 99, 235, 0.08) 0%, rgba(6, 182, 212, 0.04) 45%, transparent 70%);
+            --ez-success: #16a34a;
+            --ez-warning: #d97706;
+            --ez-danger: #dc2626;
+            --ez-danger-text: #b91c1c;
+            --ez-danger-text-hover: #991b1b;
+            --ez-dcr-low-text: #15803d;
+            --ez-dcr-mid-text: #4d7c0f;
+            --ez-dcr-warn-text: #b45309;
+            --ez-dcr-fail-text: #b91c1c;
+        }
+
         html, body {
             background-color: var(--ez-bg-primary);
             color: var(--ez-text-primary);
         }
+
+        .grid-pattern {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            background-image: radial-gradient(var(--ez-grid-dot) 1px, transparent 1px);
+            background-size: 32px 32px;
+        }
+
+        .glow-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            background: var(--ez-glow-radial);
+        }
     </style>
-    <link rel="stylesheet" href="/css/theme.css" />
+
+    <script>
+        // Shared tez_theme initialization matching SaaSBridge
+        (function () {
+            const savedTheme = localStorage.getItem('tez_theme') || 'dark';
+            if (savedTheme === 'dark') {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+        })();
+
+        window.toggleTheme = () => {
+            const isDark = document.documentElement.classList.toggle('dark');
+            const newTheme = isDark ? 'dark' : 'light';
+            localStorage.setItem('tez_theme', newTheme);
+            return newTheme;
+        };
+
+        window.isDarkMode = () => {
+            return document.documentElement.classList.contains('dark');
+        };
+    </script>
+
     <link rel="stylesheet" href="css/app.css" />
     <link rel="stylesheet" href="SaaSFEA.Web.styles.css" />
 </head>
 <body class="h-full">
-    <div id="app">Loading SaaSFEA...</div>
+    <!-- Ambient Background Grid & Glow -->
+    <div class="grid-pattern" aria-hidden="true"></div>
+    <div class="glow-overlay" aria-hidden="true"></div>
+
+    <div id="app" style="position: relative; z-index: 1;">Loading SaaSFEA...</div>
     <script src="_framework/blazor.webassembly.js"></script>
 </body>
 </html>

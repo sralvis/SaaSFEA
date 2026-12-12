@@ -25,7 +25,7 @@
 
 .ez-wizard-type-btn.active {
     border-color: var(--ez-accent);
-    background-color: rgba(56, 189, 248, 0.14);
+    background-color: var(--ez-accent-soft);
 }
 
 .ez-wizard-grid {

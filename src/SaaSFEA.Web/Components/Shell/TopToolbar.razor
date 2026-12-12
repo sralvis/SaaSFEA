@@ -1,5 +1,7 @@
 @implements IDisposable
 @inject ModelStateService State
+@inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <header class="ez-toolbar" role="toolbar" aria-label="SaaSFEA main action toolbar">
     <div class="ez-toolbar-group ez-brand-group">
@@ -7,6 +9,13 @@
             <span class="ez-brand-mark">FEA</span>
             <span class="ez-brand-name">SaaSFEA</span>
         </div>
+        @if (IsBetaMode)
+        {
+            <span class="ez-beta-badge" title="Beta Preview Environment (/beta/fea)">
+                <span class="ez-beta-dot" aria-hidden="true"></span>
+                <span>BETA</span>
+            </span>
+        }
         <span class="ez-project-title" title="@State.CurrentModel.Metadata.Title">
             @State.CurrentModel.Metadata.Title
             @if (State.IsDirty)
@@ -128,6 +137,28 @@
             <span>Tools</span>
         </a>
 
+        <button type="button"
+                id="btn-theme-toggle"
+                class="ez-btn ez-theme-toggle"
+                title="Toggle Dark / Light Theme"
+                aria-label="Toggle Dark / Light Theme"
+                @onclick="ToggleThemeAsync">
+            @if (IsDark)
+            {
+                <svg class="ez-theme-icon ez-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                </svg>
+                <span>Light</span>
+            }
+            else
+            {
+                <svg class="ez-theme-icon ez-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                </svg>
+                <span>Dark</span>
+            }
+        </button>
+
         @if (State.IsSolving)
         {
             <button type="button"
@@ -143,14 +174,7 @@
                 disabled="@State.IsSolving"
                 title="Validate model and run selected solver mode in the dedicated Web Worker"
                 @onclick="HandleRunAnalysisAsync">
-            <a href="tools"
-           class="ez-btn"
-           style="text-decoration:none;"
-           title="Open standalone engineering calculators (/tools/beam, /tools/section-lookup, /tools/truss)">
-            <span>Tools</span>
-        </a>
-
-        @if (State.IsSolving)
+            @if (State.IsSolving)
             {
                 <span>@(State.CurrentProgress is { } p ? $"Solving {p.PercentComplete:F0}%…" : "Solving…")</span>
             }
@@ -177,6 +201,11 @@
 
     /// <summary>Invoked when the user clicks Export.</summary>
     [Parameter] public EventCallback OnExportRequested { get; set; }
+
+    private bool IsDark { get; set; } = true;
+
+    private bool IsBetaMode =>
+        new Uri(Nav.Uri).AbsolutePath.StartsWith("/beta/fea", StringComparison.OrdinalIgnoreCase);
 
     private string UndoTooltip => State.CanUndo
         ? $"Undo: {State.UndoDescription} (Ctrl+Z)"
@@ -205,11 +234,52 @@
 
     private Task HandleRunAnalysisAsync() => State.RunAnalysisAsync();
 
+    private async Task ToggleThemeAsync()
+    {
+        try
+        {
+            string newTheme = await JS.InvokeAsync<string>("toggleTheme");
+            IsDark = string.Equals(newTheme, "dark", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            IsDark = !IsDark;
+        }
+    }
+
     /// <inheritdoc />
-    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                IsDark = await JS.InvokeAsync<bool>("isDarkMode");
+                StateHasChanged();
+            }
+            catch
+            {
+                // Ignore prerender/no-JS fallback
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        State.StateChanged += OnStateChanged;
+        Nav.LocationChanged += OnLocationChanged;
+    }
 
     private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
 
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+        => _ = InvokeAsync(StateHasChanged);
+
     /// <inheritdoc />
-    public void Dispose() => State.StateChanged -= OnStateChanged;
+    public void Dispose()
+    {
+        State.StateChanged -= OnStateChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
 }

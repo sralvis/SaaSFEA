@@ -85,7 +85,7 @@
 
 .ez-dock-tab.active {
     color: var(--ez-accent);
-    background-color: rgba(56, 189, 248, 0.12);
+    background-color: var(--ez-accent-soft);
     border-color: var(--ez-accent);
 }
 

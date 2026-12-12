@@ -1,11 +1,16 @@
 .ez-toolbar {
+    position: relative;
+    z-index: 30;
     display: flex;
     align-items: center;
     gap: 8px;
     height: 44px;
     padding: 0 12px;
-    background-color: var(--ez-bg-secondary);
+    background-color: var(--ez-toolbar-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--ez-border);
+    box-shadow: 0 1px 12px rgba(5, 6, 8, 0.16);
     overflow-x: auto;
     overflow-y: hidden;
     flex-shrink: 0;
@@ -28,23 +33,6 @@
     gap: 6px;
     font-weight: 700;
     letter-spacing: 0.02em;
-}
-
-.ez-brand-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background-color: var(--ez-accent);
-    color: var(--ez-bg-primary);
-    font-size: 11px;
-    font-weight: 800;
-}
-
-.ez-brand-name {
-    font-size: 14px;
-    color: var(--ez-text-primary);
 }
 
 .ez-project-title {

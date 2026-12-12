@@ -64,8 +64,8 @@
     font-size: 11.5px;
     font-weight: 600;
     text-align: left;
-    border-right: 1px solid var(--ez-border);
-    border-bottom: 1px solid var(--ez-border);
+    border-right: 1px solid var(--ez-border-strong);
+    border-bottom: 1px solid var(--ez-border-strong);
     white-space: nowrap;
 }
 
@@ -129,13 +129,13 @@
     background-color: var(--ez-bg-secondary);
     color: var(--ez-text-secondary);
     font-size: 11px;
-    border-right: 1px solid var(--ez-border);
-    border-bottom: 1px solid var(--ez-border);
+    border-right: 1px solid var(--ez-border-strong);
+    border-bottom: 1px solid var(--ez-border-strong);
     cursor: pointer;
 }
 
 .ez-ss-tr.is-row-in-range .ez-ss-gutter-td {
-    background-color: rgba(56, 189, 248, 0.16);
+    background-color: var(--ez-accent-soft);
     color: var(--ez-accent);
 }
 
@@ -147,8 +147,8 @@
     position: relative;
     height: 28px;
     padding: 0;
-    border-right: 1px solid var(--ez-border);
-    border-bottom: 1px solid var(--ez-border);
+    border-right: 1px solid var(--ez-border-strong);
+    border-bottom: 1px solid var(--ez-border-strong);
     background-color: var(--ez-bg-primary);
     color: var(--ez-text-primary);
     vertical-align: middle;
@@ -156,20 +156,20 @@
 }
 
 .ez-ss-tr:hover .ez-ss-td {
-    background-color: rgba(56, 189, 248, 0.04);
+    background-color: var(--ez-accent-hover-soft);
 }
 
 .ez-ss-tr.is-row-selected .ez-ss-td {
-    background-color: rgba(245, 158, 11, 0.06);
+    background-color: rgba(245, 158, 11, 0.08);
 }
 
 .ez-ss-td.is-readonly {
-    background-color: rgba(30, 41, 59, 0.45);
+    background-color: var(--ez-readonly-bg);
     color: var(--ez-text-secondary);
 }
 
 .ez-ss-td.is-in-range {
-    background-color: rgba(56, 189, 248, 0.14) !important;
+    background-color: var(--ez-accent-soft) !important;
 }
 
 .ez-ss-td.is-active {
