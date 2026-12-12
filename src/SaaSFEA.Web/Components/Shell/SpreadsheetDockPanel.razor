@@ -125,6 +125,12 @@
                     Calculation Sheet
                 </button>
                 <button type="button"
+                        class="ez-dock-tab @(_designSubTab == DesignPanel.DesignSubTab.SlabAndPunching ? "active" : "")"
+                        title="ACI 318-19 two-way slab Wood-Armer flexural reinforcement and §22.6 punching shear checks"
+                        @onclick="() => _designSubTab = DesignPanel.DesignSubTab.SlabAndPunching">
+                    Slabs &amp; Punching (@(State.DesignReport?.SlabEvaluatedCount ?? 0))
+                </button>
+                <button type="button"
                         class="ez-dock-tab @(_designSubTab == DesignPanel.DesignSubTab.Report ? "active" : "")"
                         title="Print-ready / PDF engineering calculation report with blank Author and Checked By block"
                         @onclick="() => _designSubTab = DesignPanel.DesignSubTab.Report">

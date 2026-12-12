@@ -5,6 +5,7 @@
 @using SaaSFEA.Core.Design.Nds
 @using SaaSFEA.Core.Model
 @using SaaSFEA.Core.Units
+@implements IDisposable
 @inject ModelStateService State
 @inject IJSRuntime JS
 
@@ -36,6 +37,28 @@ else
                               title="Highest governing Demand-to-Capacity Ratio (DCR) across all evaluated members">
                             Peak: @report.PeakMemberId (@FormatDcr(report.MaxDcr))
                         </span>
+                    }
+
+                    @if (report.SlabEvaluatedCount > 0)
+                    {
+                        <button type="button"
+                                class="ez-badge @(report.SlabPassingCount < report.SlabEvaluatedCount ? "ez-badge-danger" : "ez-badge-success")"
+                                style="cursor:pointer;"
+                                title="Click to inspect ACI 318-19 Wood-Armer two-way slab reinforcement results"
+                                @onclick="() => RequestSubTab(DesignSubTab.SlabAndPunching)">
+                            Slabs: @report.SlabPassingCount / @report.SlabEvaluatedCount
+                        </button>
+                    }
+
+                    @if (report.PunchingEvaluatedCount > 0)
+                    {
+                        <button type="button"
+                                class="ez-badge @(report.PunchingPassingCount < report.PunchingEvaluatedCount ? "ez-badge-danger" : "ez-badge-success")"
+                                style="cursor:pointer;"
+                                title="Click to inspect ACI 318-19 §22.6 punching shear results"
+                                @onclick="() => RequestSubTab(DesignSubTab.SlabAndPunching)">
+                            Punching: @report.PunchingPassingCount / @report.PunchingEvaluatedCount
+                        </button>
                     }
 
                     @if (State.IsResultsStale)
@@ -117,7 +140,13 @@ else
                                 style="cursor:pointer;"
                                 title="Click to highlight member in viewport and inspect calculations"
                                 @onclick="() => State.SelectMember(row.MemberId)">
-                                <td class="ez-mono"><strong>@row.MemberId</strong></td>
+                                <td class="ez-mono">
+                                    <strong>@row.MemberId</strong>
+                                    @if (row.HasConcreteOverride)
+                                    {
+                                        <span class="ez-badge ez-badge-accent" style="margin-left:4px;" title="Per-member concrete reinforcement override active">OVR</span>
+                                    }
+                                </td>
                                 <td>@(string.IsNullOrWhiteSpace(row.MemberLabel) ? "—" : row.MemberLabel)</td>
                                 <td>@row.CodeLabel</td>
                                 <td class="ez-mono">@row.SectionName</td>
@@ -215,6 +244,15 @@ else
                 </div>
 
                 <div class="ez-panel-btn-row">
+                    @if (activeSummary is { CodeFamily: DesignCodeFamily.Aci318Beam or DesignCodeFamily.Aci318Column })
+                    {
+                        <button type="button"
+                                class="ez-btn ez-btn-xs @(_showConcreteOverrides ? "ez-btn-active" : "")"
+                                title="Toggle per-member ACI 318-19 reinforcement, cover, stirrup, slenderness, torsion, and deflection overrides"
+                                @onclick="() => _showConcreteOverrides = !_showConcreteOverrides">
+                            ⚙ Rebar Overrides
+                        </button>
+                    }
                     <button type="button" class="ez-btn ez-btn-xs" title="Expand all calculation steps" @onclick="ExpandAllSteps">
                         Expand All
                     </button>
@@ -278,6 +316,370 @@ else
                             </strong>
                         </div>
                     </div>
+
+                    @if (activeCombo.ConcreteColumnDetail is { } colDet)
+                    {
+                        (double? cColM, double? aColM) = ResolveColumnNeutralAxisAndStressBlock(colDet);
+                        string colRebarCallout = $"{colDet.Parameters.Bars.Count}-{colDet.LongitudinalBar.Designation} (ρg = {(colDet.BiaxialResult.ReinforcementRatioRhoG * 100.0).ToString("F2", CultureInfo.InvariantCulture)}%)";
+                        string colTieCallout = $"{colDet.TieBar.Designation} @ {FormatSmallLen(colDet.TieSpacing.Meters)}";
+
+                        <div class="ez-conc-viz-grid">
+                            <ConcretePmDiagram CurveX="colDet.BiaxialResult.CurveX"
+                                               CurveY="colDet.BiaxialResult.CurveY"
+                                               Units="State.ActiveUnits"
+                                               Title="@($"Column {activeSummary.MemberId} P-M Interaction")" />
+
+                            <ConcreteSectionSvg WidthMeters="colDet.Parameters.WidthX.Meters"
+                                                DepthMeters="colDet.Parameters.DepthY.Meters"
+                                                ClearCoverMeters="colDet.ClearCover.Meters"
+                                                StirrupBar="colDet.TieBar"
+                                                ColumnBars="colDet.Parameters.Bars"
+                                                ColumnBarDiameterMeters="colDet.LongitudinalBar.Diameter.Meters"
+                                                NeutralAxisDepthMeters="cColM"
+                                                StressBlockDepthMeters="aColM"
+                                                SectionLabel="@($"Column {activeSummary.MemberId} ({activeSummary.SectionName})")"
+                                                RebarCallout="@colRebarCallout"
+                                                StirrupCallout="@colTieCallout"
+                                                Units="State.ActiveUnits" />
+                        </div>
+
+                        <div class="ez-conc-metrics-card">
+                            <div class="ez-conc-card-header">
+                                <strong>ACI 318-19 Biaxial P-Mx-My &amp; §6.6.4 Slenderness Summary</strong>
+                                <span class="ez-badge ez-badge-accent ez-mono">@colDet.BiaxialResult.GoverningMethod</span>
+                            </div>
+                            <div class="ez-conc-kpi-grid">
+                                <div class="ez-conc-kpi" title="Bresler Load Contour biaxial interaction ratio: (Mux/φMnx)^α + (Muy/φMny)^α">
+                                    <span>Bresler Load Contour (α=@colDet.BiaxialResult.LoadContour.Alpha.ToString("F2", CultureInfo.InvariantCulture))</span>
+                                    <strong class="ez-mono">DCR = @FormatDcr(colDet.BiaxialResult.LoadContour.DemandCapacityRatio)</strong>
+                                </div>
+                                <div class="ez-conc-kpi" title="Bresler Reciprocal Load check: 1/Pni = 1/Pnx + 1/Pny - 1/P0">
+                                    <span>Bresler Reciprocal Load</span>
+                                    <strong class="ez-mono">@(colDet.BiaxialResult.ReciprocalLoad.IsApplicable ? $"DCR = {FormatDcr(colDet.BiaxialResult.ReciprocalLoad.DemandCapacityRatio)}" : "N/A (Pu ≤ 0.1 f'c Ag)")</strong>
+                                </div>
+                                <div class="ez-conc-kpi" title="X-axis slenderness k*lu/r vs §6.2.5 limit and nonsway moment magnifier δ_ns,x">
+                                    <span>X-Axis Slenderness (§6.6.4)</span>
+                                    <strong class="ez-mono">@($"klu/r={colDet.BiaxialResult.SlendernessX.SlendernessRatio:F1} ({(colDet.BiaxialResult.SlendernessX.IsSlender ? "Slender" : "Short")}), δns={colDet.BiaxialResult.SlendernessX.MomentMagnifierDeltaNs:F3}")</strong>
+                                </div>
+                                <div class="ez-conc-kpi" title="Y-axis slenderness k*lu/r vs §6.2.5 limit and nonsway moment magnifier δ_ns,y">
+                                    <span>Y-Axis Slenderness (§6.6.4)</span>
+                                    <strong class="ez-mono">@($"klu/r={colDet.BiaxialResult.SlendernessY.SlendernessRatio:F1} ({(colDet.BiaxialResult.SlendernessY.IsSlender ? "Slender" : "Short")}), δns={colDet.BiaxialResult.SlendernessY.MomentMagnifierDeltaNs:F3}")</strong>
+                                </div>
+                                <div class="ez-conc-kpi" title="Magnified design moments (Mcx, Mcy)">
+                                    <span>Magnified Moments (Mcx, Mcy)</span>
+                                    <strong class="ez-mono">@FormatMoment(colDet.BiaxialResult.DesignMomentDemandX) / @FormatMoment(colDet.BiaxialResult.DesignMomentDemandY) @State.ActiveUnits.MomentSymbol</strong>
+                                </div>
+                                <div class="ez-conc-kpi" title="Maximum design axial compression capacity φPn,max">
+                                    <span>Max Axial φPn,max</span>
+                                    <strong class="ez-mono">@FormatForce(colDet.BiaxialResult.MaxDesignAxialStrength) @State.ActiveUnits.ForceSymbol</strong>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    else if (activeCombo.ConcreteBeamDetail is { } beamDet)
+                    {
+                        string beamRebarCallout = beamDet.EffectiveTensionLayout is not null
+                            ? (beamDet.EffectiveCompressionLayout is not null
+                                ? $"{beamDet.EffectiveTensionLayout.ShortCallout} bot + {beamDet.EffectiveCompressionLayout.ShortCallout} top"
+                                : $"{beamDet.EffectiveTensionLayout.Callout} tension")
+                            : $"As = {beamDet.Parameters.TensionSteelArea.ToSquareInches():F2} in²";
+                        string beamStirrupCallout = $"{beamDet.StirrupBar.Designation} @ {FormatSmallLen(beamDet.StirrupSpacing.Meters)}";
+
+                        <div class="ez-conc-viz-grid">
+                            <ConcreteSectionSvg WidthMeters="beamDet.Parameters.WebWidth.Meters"
+                                                DepthMeters="beamDet.Parameters.OverallDepth.Meters"
+                                                FlangeWidthMeters="beamDet.Parameters.EffectiveFlangeWidth?.Meters"
+                                                FlangeThicknessMeters="beamDet.Parameters.FlangeThickness?.Meters"
+                                                ClearCoverMeters="beamDet.ClearCover.Meters"
+                                                StirrupBar="beamDet.StirrupBar"
+                                                TensionLayout="beamDet.EffectiveTensionLayout"
+                                                CompressionLayout="beamDet.EffectiveCompressionLayout"
+                                                NeutralAxisDepthMeters="beamDet.BeamResult.Flexure.NeutralAxisDepth.Meters"
+                                                StressBlockDepthMeters="beamDet.BeamResult.Flexure.CompressionBlockDepth.Meters"
+                                                SectionLabel="@($"Beam {activeSummary.MemberId} ({activeSummary.SectionName})")"
+                                                RebarCallout="@beamRebarCallout"
+                                                StirrupCallout="@beamStirrupCallout"
+                                                Units="State.ActiveUnits" />
+
+                            <div class="ez-conc-metrics-card">
+                                <div class="ez-conc-card-header">
+                                    <strong>ACI 318-19 Beam Detailing, Torsion (§22.7) &amp; Deflection (§24.2)</strong>
+                                    @if (beamDet.SizingResult is { IsDesignValid: false } szFail)
+                                    {
+                                        <span class="ez-badge ez-badge-warning" title="@szFail.StatusMessage">Fallback Ratio</span>
+                                    }
+                                    else if (beamDet.SizingResult is not null)
+                                    {
+                                        <span class="ez-badge ez-badge-success">Auto-Sized</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="ez-badge ez-badge-accent">Manual Rebar</span>
+                                    }
+                                </div>
+
+                                <div class="ez-conc-kpi-grid">
+                                    <div class="ez-conc-kpi" title="ACI 318-19 §22.2 flexural strength φMn vs demand Mu and net tensile strain εt">
+                                        <span>Flexure φMn / Strain εt</span>
+                                        <strong class="ez-mono">@FormatMoment(beamDet.BeamResult.Flexure.DesignMoment) @State.ActiveUnits.MomentSymbol · εt=@beamDet.BeamResult.Flexure.NetTensileStrain.ToString("F4", CultureInfo.InvariantCulture)</strong>
+                                    </div>
+                                    <div class="ez-conc-kpi" title="ACI 318-19 §9.6.1.2 minimum flexural steel vs provided steel area">
+                                        <span>Steel As,prov / As,min</span>
+                                        <strong class="ez-mono">@($"{beamDet.Parameters.TensionSteelArea.ToSquareInches():F2} / {beamDet.BeamResult.Flexure.MinimumSteelArea.ToSquareInches():F2} in²")</strong>
+                                    </div>
+                                    @if (beamDet.EffectiveTensionLayout is { } tl)
+                                    {
+                                        <div class="ez-conc-kpi" title="ACI 318-19 §25.2.1 clear bar spacing & §24.3.2 crack control s_max">
+                                            <span>Clear / Crack Spacing</span>
+                                            <strong class="ez-mono">@($"{tl.ActualClearSpacing.ToInches():F2}\" (≥{tl.MinClearSpacingRequired.ToInches():F2}\") · s_cc={tl.ActualCenterToCenterSpacing.ToInches():F2}\" (≤{tl.MaxCrackControlSpacingAllowed.ToInches():F2}\")")</strong>
+                                        </div>
+                                    }
+                                    @if (beamDet.TorsionResult is { } tor)
+                                    {
+                                        <div class="ez-conc-kpi" title="ACI 318-19 §22.7 threshold torsion φTth vs factored torsion Tu and combined stress DCR">
+                                            <span>Torsion (§22.7 @beamDet.TorsionResult.FactoredTorsion.ToKipFeet().ToString("F1", CultureInfo.InvariantCulture) kip-ft)</span>
+                                            <strong class="ez-mono">@(tor.IsTorsionRequired ? $"DCR={FormatDcr(tor.GoverningDcr)} (Al={tor.GoverningLongitudinalTorsionSteel.ToSquareInches():F2} in²)" : $"Negligible (< φTth={FormatMoment(tor.DesignThresholdTorsionPhiTth)} {State.ActiveUnits.MomentSymbol})")</strong>
+                                        </div>
+                                    }
+                                    @if (beamDet.DeflectionResult is { } defl)
+                                    {
+                                        <div class="ez-conc-kpi" title="ACI 318-19 §24.2 Bischoff effective moment of inertia Ie and time-dependent factor λΔ">
+                                            <span>Cracked Inertia (Ie / Ig)</span>
+                                            <strong class="ez-mono">@($"{defl.EffectiveMomentOfInertiaDeadPlusLive.ToInchesToFourth():F0} / {defl.GrossMomentOfInertiaIg.ToInchesToFourth():F0} in⁴ (λΔ={defl.LongTermMultiplierLambdaDelta:F2})")</strong>
+                                        </div>
+                                        <div class="ez-conc-kpi" title="ACI 318-19 Table 24.2.2 immediate live and post-attachment total deflections">
+                                            <span>Service Deflection (§24.2)</span>
+                                            <strong class="ez-mono">
+                                                @($"ΔL={defl.ImmediateLiveDeflection.ToInches():F3}\" · Δtot={defl.TotalPostAttachmentDeflection.ToInches():F3}\" ")
+                                                <span class="ez-badge @(defl.IsPassing ? "ez-badge-success" : "ez-badge-danger")">
+                                                    @(defl.IsPassing ? "OK" : "NG") (@FormatDcr(defl.GoverningDcr))
+                                                </span>
+                                            </strong>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="ez-conc-kpi" title="Requires primary Dead or Live load cases to evaluate §24.2 serviceability cracked deflection">
+                                            <span>Service Deflection (§24.2)</span>
+                                            <strong class="ez-mono">No D/L service cases</strong>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    @if (_showConcreteOverrides && activeSummary.CodeFamily is DesignCodeFamily.Aci318Beam or DesignCodeFamily.Aci318Column)
+                    {
+                        ConcreteMemberRebarOverride ovr = State.DesignSettings.ConcreteMemberOverrides.GetValueOrDefault(activeSummary.MemberId) ?? new ConcreteMemberRebarOverride();
+                        bool isColumnRole = activeSummary.CodeFamily == DesignCodeFamily.Aci318Column;
+                        bool isMetric = State.ActiveUnits.Preset is UnitPreset.KnM or UnitPreset.NMm;
+                        string smallLenUnit = isMetric ? "mm" : "in";
+                        double defaultCoverM = ovr.ClearCoverMeters ?? State.DesignSettings.ConcreteClearCoverMeters;
+                        double defaultSpacingM = ovr.StirrupSpacingMeters ?? State.DesignSettings.StirrupSpacingMeters;
+
+                        <div class="ez-conc-override-card">
+                            <div class="ez-conc-card-header">
+                                <strong>Per-Member Concrete Reinforcement &amp; Code Overrides — @activeSummary.MemberId</strong>
+                                <button type="button"
+                                        class="ez-btn ez-btn-xs"
+                                        disabled="@(!ovr.HasAnyOverride)"
+                                        title="Clear all custom concrete overrides for @activeSummary.MemberId and revert to global defaults"
+                                        @onclick="() => ClearMemberOverride(activeSummary.MemberId)">
+                                    Reset Member Overrides
+                                </button>
+                            </div>
+
+                            <div class="ez-conc-override-grid">
+                                <label class="ez-field" title="Override concrete role classification (Auto uses verticality and axial load ratio)">
+                                    <span>Member Role</span>
+                                    <select class="ez-select"
+                                            value="@((ovr.RoleOverride ?? ConcreteMemberRole.Auto).ToString())"
+                                            @onchange="e => UpdateMemberOverride(activeSummary.MemberId, o => o with { RoleOverride = Enum.TryParse<ConcreteMemberRole>(e.Value?.ToString(), out var r) && r != ConcreteMemberRole.Auto ? r : null })">
+                                        <option value="@ConcreteMemberRole.Auto">Auto (Default)</option>
+                                        <option value="@ConcreteMemberRole.Beam">Force Beam</option>
+                                        <option value="@ConcreteMemberRole.Column">Force Column</option>
+                                    </select>
+                                </label>
+
+                                <label class="ez-field" title="Clear concrete cover to outer transverse stirrup or column tie (@smallLenUnit)">
+                                    <span>Clear Cover (@smallLenUnit)</span>
+                                    <input type="number" step="@(isMetric ? "5" : "0.25")" min="@(isMetric ? "15" : "0.5")" class="ez-input ez-mono"
+                                           value="@FormatSmallLenNumeric(defaultCoverM)"
+                                           @onchange="e => UpdateSmallLenOverride(activeSummary.MemberId, e, (o, m) => o with { ClearCoverMeters = m })" />
+                                </label>
+
+                                <label class="ez-field" title="Transverse stirrup or tie ASTM bar size (#3, #4, or #5)">
+                                    <span>Stirrup / Tie Bar</span>
+                                    <select class="ez-select ez-mono"
+                                            value="@(ovr.StirrupBarNumber ?? State.DesignSettings.DefaultBeamStirrupBarNumber)"
+                                            @onchange="e => UpdateIntOverride(activeSummary.MemberId, e, (o, v) => o with { StirrupBarNumber = v })">
+                                        <option value="3">#3</option>
+                                        <option value="4">#4</option>
+                                        <option value="5">#5</option>
+                                    </select>
+                                </label>
+
+                                <label class="ez-field" title="Center-to-center spacing of transverse stirrups or column ties (@smallLenUnit)">
+                                    <span>Stirrup Spacing (@smallLenUnit)</span>
+                                    <input type="number" step="@(isMetric ? "25" : "1")" min="@(isMetric ? "50" : "2")" class="ez-input ez-mono"
+                                           value="@FormatSmallLenNumeric(defaultSpacingM)"
+                                           @onchange="e => UpdateSmallLenOverride(activeSummary.MemberId, e, (o, m) => o with { StirrupSpacingMeters = m })" />
+                                </label>
+
+                                @if (isColumnRole)
+                                {
+                                    int curBarNum = ovr.ColumnBarNumber ?? activeCombo.ConcreteColumnDetail?.LongitudinalBar.BarNumber ?? State.DesignSettings.DefaultColumnBarNumber;
+                                    int curBx = ovr.ColumnBarsAlongX ?? activeCombo.ConcreteColumnDetail?.BarsAlongX ?? 3;
+                                    int curBy = ovr.ColumnBarsAlongY ?? activeCombo.ConcreteColumnDetail?.BarsAlongY ?? 3;
+                                    bool curSlender = ovr.EnableSlenderness ?? State.DesignSettings.EnableColumnSlenderness;
+
+                                    <label class="ez-field" title="Column transverse confinement type (Tied φ=0.65 vs Spiral φ=0.75 per ACI 318-19 Table 21.2.2)">
+                                        <span>Confinement</span>
+                                        <select class="ez-select"
+                                                value="@((ovr.ConfinementOverride ?? State.DesignSettings.ConcreteConfinement).ToString())"
+                                                @onchange="e => UpdateMemberOverride(activeSummary.MemberId, o => o with { ConfinementOverride = Enum.TryParse<Aci318ConfinementType>(e.Value?.ToString(), out var c) ? c : null })">
+                                            <option value="@Aci318ConfinementType.Tied">Tied (φc = 0.65)</option>
+                                            <option value="@Aci318ConfinementType.Spiral">Spiral (φc = 0.75)</option>
+                                        </select>
+                                    </label>
+
+                                    <label class="ez-field" title="ASTM longitudinal reinforcing bar size for perimeter column bars">
+                                        <span>Longitudinal Bar</span>
+                                        <select class="ez-select ez-mono"
+                                                value="@curBarNum"
+                                                @onchange="e => UpdateIntOverride(activeSummary.MemberId, e, (o, v) => o with { ColumnBarNumber = v })">
+                                            @foreach (Aci318RebarSize b in Aci318RebarCatalog.All)
+                                            {
+                                                <option value="@b.BarNumber">@b.Designation (@b.Area.ToSquareInches().ToString("F2", CultureInfo.InvariantCulture) in²)</option>
+                                            }
+                                        </select>
+                                    </label>
+
+                                    <label class="ez-field" title="Number of perimeter bars along top and bottom faces (≥ 2)">
+                                        <span>Bars Along X</span>
+                                        <input type="number" min="2" max="10" step="1" class="ez-input ez-mono"
+                                               value="@curBx"
+                                               @onchange="e => UpdateIntOverride(activeSummary.MemberId, e, (o, v) => o with { ColumnBarsAlongX = Math.Clamp(v, 2, 10) })" />
+                                    </label>
+
+                                    <label class="ez-field" title="Number of perimeter bars along left and right faces (≥ 2)">
+                                        <span>Bars Along Y</span>
+                                        <input type="number" min="2" max="10" step="1" class="ez-input ez-mono"
+                                               value="@curBy"
+                                               @onchange="e => UpdateIntOverride(activeSummary.MemberId, e, (o, v) => o with { ColumnBarsAlongY = Math.Clamp(v, 2, 10) })" />
+                                    </label>
+
+                                    <label class="ez-field" title="Effective length factor kx for X-axis bending §6.6.4 slenderness">
+                                        <span>k_x (X-Axis)</span>
+                                        <input type="number" min="0.5" max="4.0" step="0.05" class="ez-input ez-mono"
+                                               value="@((ovr.EffectiveLengthFactorKx ?? State.DesignSettings.Kx).ToString("G4", CultureInfo.InvariantCulture))"
+                                               @onchange="e => UpdatePositiveDoubleOverride(activeSummary.MemberId, e, (o, v) => o with { EffectiveLengthFactorKx = Math.Clamp(v, 0.5, 4.0) })" />
+                                    </label>
+
+                                    <label class="ez-field" title="Effective length factor ky for Y-axis bending §6.6.4 slenderness">
+                                        <span>k_y (Y-Axis)</span>
+                                        <input type="number" min="0.5" max="4.0" step="0.05" class="ez-input ez-mono"
+                                               value="@((ovr.EffectiveLengthFactorKy ?? State.DesignSettings.Ky).ToString("G4", CultureInfo.InvariantCulture))"
+                                               @onchange="e => UpdatePositiveDoubleOverride(activeSummary.MemberId, e, (o, v) => o with { EffectiveLengthFactorKy = Math.Clamp(v, 0.5, 4.0) })" />
+                                    </label>
+
+                                    <label class="ez-field" title="Sustained axial load ratio β_dns = Pu,sus / Pu for §6.6.4.4.4 effective stiffness (EI)_eff">
+                                        <span>β_dns (Sustained)</span>
+                                        <input type="number" min="0.0" max="1.0" step="0.05" class="ez-input ez-mono"
+                                               value="@((ovr.SustainedLoadRatioBetaDns ?? State.DesignSettings.ColumnSustainedBetaDns).ToString("F2", CultureInfo.InvariantCulture))"
+                                               @onchange="e => UpdateNonNegativeDoubleOverride(activeSummary.MemberId, e, (o, v) => o with { SustainedLoadRatioBetaDns = Math.Clamp(v, 0.0, 1.0) })" />
+                                    </label>
+
+                                    <label class="ez-field" title="Enable ACI 318-19 §6.6.4 nonsway moment magnification">
+                                        <span>§6.6.4 Slenderness</span>
+                                        <label class="ez-design-check-inline" style="min-height:28px;">
+                                            <input type="checkbox" checked="@curSlender"
+                                                   @onchange="e => UpdateMemberOverride(activeSummary.MemberId, o => o with { EnableSlenderness = e.Value is bool b && b })" />
+                                            <span>Magnify Moments</span>
+                                        </label>
+                                    </label>
+                                }
+                                else
+                                {
+                                    bool curAutoSize = ovr.AutoSizeRebar ?? (State.DesignSettings.AutoSizeConcreteBeamRebar && !(ovr.TensionBarNumber.HasValue && ovr.TensionBarCount.HasValue));
+                                    int curTenBar = ovr.TensionBarNumber ?? activeCombo.ConcreteBeamDetail?.EffectiveTensionLayout?.BarSize.BarNumber ?? 8;
+                                    int curTenCnt = ovr.TensionBarCount ?? activeCombo.ConcreteBeamDetail?.EffectiveTensionLayout?.BarCount ?? 4;
+                                    int curCompBar = ovr.CompressionBarNumber ?? activeCombo.ConcreteBeamDetail?.EffectiveCompressionLayout?.BarSize.BarNumber ?? 6;
+                                    int curCompCnt = ovr.CompressionBarCount ?? activeCombo.ConcreteBeamDetail?.EffectiveCompressionLayout?.BarCount ?? 0;
+
+                                    <label class="ez-field" title="Automatically select optimal ASTM rebar layout or specify manual bar count and size">
+                                        <span>Flexural Sizing Mode</span>
+                                        <label class="ez-design-check-inline" style="min-height:28px;">
+                                            <input type="checkbox" checked="@curAutoSize"
+                                                   @onchange="e => UpdateMemberOverride(activeSummary.MemberId, o => o with { AutoSizeRebar = e.Value is bool b && b })" />
+                                            <span>Auto-Size ASTM Rebar</span>
+                                        </label>
+                                    </label>
+
+                                    <label class="ez-field" title="Manual tension bar ASTM size (switching disables auto-sizing for this beam)">
+                                        <span>Tension Bar Size</span>
+                                        <select class="ez-select ez-mono"
+                                                value="@curTenBar"
+                                                @onchange="e => UpdateIntOverride(activeSummary.MemberId, e, (o, v) => o with { AutoSizeRebar = false, TensionBarNumber = v, TensionBarCount = o.TensionBarCount ?? curTenCnt })">
+                                            @foreach (Aci318RebarSize b in Aci318RebarCatalog.All)
+                                            {
+                                                <option value="@b.BarNumber">@b.Designation</option>
+                                            }
+                                        </select>
+                                    </label>
+
+                                    <label class="ez-field" title="Manual tension bar count (switching disables auto-sizing for this beam)">
+                                        <span>Tension Bar Count</span>
+                                        <input type="number" min="1" max="24" step="1" class="ez-input ez-mono"
+                                               value="@curTenCnt"
+                                               @onchange="e => UpdateIntOverride(activeSummary.MemberId, e, (o, v) => o with { AutoSizeRebar = false, TensionBarCount = Math.Clamp(v, 1, 24), TensionBarNumber = o.TensionBarNumber ?? curTenBar })" />
+                                    </label>
+
+                                    <label class="ez-field" title="Optional compression bar ASTM size for manual doubly-reinforced detailing">
+                                        <span>Compression Bar Size</span>
+                                        <select class="ez-select ez-mono"
+                                                value="@curCompBar"
+                                                @onchange="e => UpdateIntOverride(activeSummary.MemberId, e, (o, v) => o with { CompressionBarNumber = v })">
+                                            @foreach (Aci318RebarSize b in Aci318RebarCatalog.CommonBeamBars)
+                                            {
+                                                <option value="@b.BarNumber">@b.Designation</option>
+                                            }
+                                        </select>
+                                    </label>
+
+                                    <label class="ez-field" title="Number of top compression bars (0 for singly reinforced)">
+                                        <span>Compression Bars</span>
+                                        <input type="number" min="0" max="16" step="1" class="ez-input ez-mono"
+                                               value="@curCompCnt"
+                                               @onchange="e => UpdateNonNegativeIntOverride(activeSummary.MemberId, e, (o, v) => o with { AutoSizeRebar = false, CompressionBarCount = Math.Clamp(v, 0, 16), TensionBarNumber = o.TensionBarNumber ?? curTenBar, TensionBarCount = o.TensionBarCount ?? curTenCnt })" />
+                                    </label>
+
+                                    <label class="ez-field" title="ACI 318-19 §22.7.3 Equilibrium torsion (unreduced) vs Compatibility torsion (capped at φTcr)">
+                                        <span>Torsion Type (§22.7.3)</span>
+                                        <select class="ez-select"
+                                                value="@((ovr.TorsionType ?? State.DesignSettings.DefaultTorsionType).ToString())"
+                                                @onchange="e => UpdateMemberOverride(activeSummary.MemberId, o => o with { TorsionType = Enum.TryParse<Aci318TorsionType>(e.Value?.ToString(), out var t) ? t : null })">
+                                            <option value="@Aci318TorsionType.Equilibrium">Equilibrium (Tu)</option>
+                                            <option value="@Aci318TorsionType.Compatibility">Compatibility (≤ φTcr)</option>
+                                        </select>
+                                    </label>
+
+                                    <label class="ez-field" title="Support boundary condition used in §24.2 cracked deflection calculation">
+                                        <span>Deflection Support</span>
+                                        <select class="ez-select"
+                                                value="@((ovr.DeflectionSupportCondition ?? Aci318DeflectionSupportCondition.SimplySupportedUniform).ToString())"
+                                                @onchange="e => UpdateMemberOverride(activeSummary.MemberId, o => o with { DeflectionSupportCondition = Enum.TryParse<Aci318DeflectionSupportCondition>(e.Value?.ToString(), out var s) ? s : null })">
+                                            <option value="@Aci318DeflectionSupportCondition.SimplySupportedUniform">Simply Supported (Uniform)</option>
+                                            <option value="@Aci318DeflectionSupportCondition.FixedFixedUniform">Fixed-Fixed (Uniform)</option>
+                                            <option value="@Aci318DeflectionSupportCondition.CantileverUniform">Cantilever (Uniform)</option>
+                                            <option value="@Aci318DeflectionSupportCondition.SimplySupportedMidspanPoint">Simply Supported (Point)</option>
+                                        </select>
+                                    </label>
+                                }
+                            </div>
+                        </div>
+                    }
 
                     <div class="ez-trace-list">
                         @for (int i = 0; i < activeCombo.Trace.Steps.Count; i++)
@@ -374,9 +776,271 @@ else
             </div>
         </div>
     }
+    else if (ActiveSubTab == DesignSubTab.SlabAndPunching)
+    {
+        <div class="ez-design-pane">
+            <div class="ez-panel-toolbar">
+                <div class="ez-panel-btn-row">
+                    <span class="ez-badge @(report.SlabPassingCount < report.SlabEvaluatedCount ? "ez-badge-danger" : "ez-badge-success")">
+                        Slabs: @report.SlabPassingCount / @report.SlabEvaluatedCount Passing
+                    </span>
+                    <span class="ez-badge @(report.PunchingPassingCount < report.PunchingEvaluatedCount ? "ez-badge-danger" : "ez-badge-success")">
+                        Punching Joints: @report.PunchingPassingCount / @report.PunchingEvaluatedCount Passing
+                    </span>
+                </div>
+                <div class="ez-panel-btn-row">
+                    <button type="button" class="ez-btn ez-btn-xs" title="Re-evaluate concrete slabs and punching shear" @onclick="() => State.RunDesignChecks(enableOverlay: false)">
+                        ↻ Re-Check
+                    </button>
+                    <button type="button" class="ez-btn ez-btn-xs ez-btn-primary" title="Open printable engineering calculation report" @onclick="() => RequestSubTab(DesignSubTab.Report)">
+                        Print Report →
+                    </button>
+                </div>
+            </div>
+
+            <div class="ez-design-scroll">
+                @if (report.SlabEvaluatedCount == 0)
+                {
+                    <div class="ez-empty-inline">
+                        No concrete Plate/Shell elements with positive compressive strength (f'c) were found in this model. Add concrete shells (or load the <strong>3D Concrete Plate Slab</strong> template) to compute Wood-Armer reinforcement and §22.6 punching shear.
+                    </div>
+                }
+                else
+                {
+                    <div class="ez-conc-metrics-card">
+                        <div class="ez-conc-card-header">
+                            <strong>ACI 318-19 Two-Way Slab Wood-Armer Flexural Reinforcement (Mx*, My*)</strong>
+                            <span class="ez-panel-hint">Click any shell row to inspect step-by-step Wood-Armer &amp; ACI 318-19 §8.6/§22.2 trace</span>
+                        </div>
+                        <div class="ez-table-wrap" style="max-height:240px;">
+                            <table class="ez-table">
+                                <thead>
+                                    <tr>
+                                        <th>Shell</th>
+                                        <th>h</th>
+                                        <th>Combo</th>
+                                        <th title="Wood-Armer bottom X design moment">Mx,bot* (kN·m/m)</th>
+                                        <th title="Wood-Armer bottom Y design moment">My,bot* (kN·m/m)</th>
+                                        <th title="Wood-Armer top X design moment">Mx,top* (kN·m/m)</th>
+                                        <th title="Wood-Armer top Y design moment">My,top* (kN·m/m)</th>
+                                        <th>Bottom X</th>
+                                        <th>Bottom Y</th>
+                                        <th>Top X</th>
+                                        <th>Top Y</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (SlabElementDesignSummary sl in report.SlabResults)
+                                    {
+                                        bool sel = string.Equals(_selectedSlabId, sl.ShellId, StringComparison.Ordinal);
+                                        WoodArmerMoments wm = sl.Result.WoodArmerMoments;
+                                        <tr class="@(sel ? "selected" : "")"
+                                            style="cursor:pointer;"
+                                            @onclick="() => SelectSlabTrace(sl)">
+                                            <td class="ez-mono"><strong>@sl.ShellId</strong></td>
+                                            <td class="ez-mono">@FormatSmallLen(sl.Thickness.Meters)</td>
+                                            <td class="ez-mono">@sl.GoverningComboId</td>
+                                            <td class="ez-mono">@((wm.BottomMomentXNmPerM / 1000.0).ToString("F2", CultureInfo.InvariantCulture))</td>
+                                            <td class="ez-mono">@((wm.BottomMomentYNmPerM / 1000.0).ToString("F2", CultureInfo.InvariantCulture))</td>
+                                            <td class="ez-mono">@((wm.TopMomentXNmPerM / 1000.0).ToString("F2", CultureInfo.InvariantCulture))</td>
+                                            <td class="ez-mono">@((wm.TopMomentYNmPerM / 1000.0).ToString("F2", CultureInfo.InvariantCulture))</td>
+                                            <td class="ez-mono">@sl.Result.BottomX.Callout</td>
+                                            <td class="ez-mono">@sl.Result.BottomY.Callout</td>
+                                            <td class="ez-mono">@sl.Result.TopX.Callout</td>
+                                            <td class="ez-mono">@sl.Result.TopY.Callout</td>
+                                            <td>
+                                                <span class="ez-badge @(sl.IsPassing ? "ez-badge-success" : "ez-badge-danger")">
+                                                    @(sl.IsPassing ? "PASS" : "FAIL")
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="ez-conc-metrics-card">
+                        <div class="ez-conc-card-header">
+                            <strong>ACI 318-19 §22.6 Two-Way Punching Shear &amp; Interactive Joint Evaluator</strong>
+                            <span class="ez-panel-hint">Auto-detected column-slab joints plus interactive node check</span>
+                        </div>
+
+                        @if (report.PunchingEvaluatedCount > 0)
+                        {
+                            <div class="ez-table-wrap" style="max-height:180px;">
+                                <table class="ez-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Node</th>
+                                            <th>Joint</th>
+                                            <th>Combo</th>
+                                            <th>Vu (@State.ActiveUnits.ForceSymbol)</th>
+                                            <th>Mu1 (@State.ActiveUnits.MomentSymbol)</th>
+                                            <th>b0</th>
+                                            <th>γv1</th>
+                                            <th>vu,max (psi)</th>
+                                            <th>φvc (psi)</th>
+                                            <th>DCR</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (PunchingShearDesignSummary ps in report.PunchingShearResults)
+                                        {
+                                            bool selP = string.Equals(_selectedPunchNodeId, ps.JointNodeId, StringComparison.Ordinal);
+                                            <tr class="@(selP ? "selected" : "")"
+                                                style="cursor:pointer;"
+                                                @onclick="() => SelectPunchTrace(ps)">
+                                                <td class="ez-mono"><strong>@ps.JointNodeId</strong></td>
+                                                <td>@ps.Description</td>
+                                                <td class="ez-mono">@ps.GoverningComboId</td>
+                                                <td class="ez-mono">@FormatForce(ps.Demands.FactoredShear)</td>
+                                                <td class="ez-mono">@FormatMoment(ps.Demands.UnbalancedMoment1)</td>
+                                                <td class="ez-mono">@FormatSmallLen(ps.Result.CriticalPerimeterB0.Meters)</td>
+                                                <td class="ez-mono">@ps.Result.ShearTransferFactorGammaV1.ToString("F3", CultureInfo.InvariantCulture)</td>
+                                                <td class="ez-mono">@ps.Result.MaxFactoredShearStress.ToPsi().ToString("F1", CultureInfo.InvariantCulture)</td>
+                                                <td class="ez-mono">@ps.Result.DesignConcreteShearStressPhiVc.ToPsi().ToString("F1", CultureInfo.InvariantCulture)</td>
+                                                <td class="ez-mono"><span class="ez-dcr-pill @GetDcrCssClass(ps.Result.GoverningDcr, ps.IsPassing)">@FormatDcr(ps.Result.GoverningDcr)</span></td>
+                                                <td><span class="ez-badge @(ps.IsPassing ? "ez-badge-success" : "ez-badge-danger")">@(ps.IsPassing ? "PASS" : "FAIL")</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+
+                        @{
+                            IReadOnlyList<string> slabNodeIds = GetConcreteSlabNodeIds();
+                            string activePunchNode = !string.IsNullOrEmpty(_interactivePunchNodeId) && slabNodeIds.Contains(_interactivePunchNodeId)
+                                ? _interactivePunchNodeId
+                                : (slabNodeIds.FirstOrDefault() ?? string.Empty);
+                            PunchingShearDesignSummary? interactivePunch = !string.IsNullOrEmpty(activePunchNode)
+                                ? MemberDesignService.EvaluatePunchingShearAtNode(
+                                    State.CurrentModel,
+                                    State.AnalysisResult!,
+                                    activePunchNode,
+                                    _interactivePunchLocation,
+                                    Length.FromInches(_interactivePunchC1In),
+                                    Length.FromInches(_interactivePunchC2In),
+                                    _interactivePunchSizeEffect,
+                                    State.DesignSettings)
+                                : null;
+                        }
+
+                        @if (slabNodeIds.Count > 0)
+                        {
+                            <div class="ez-conc-override-grid">
+                                <label class="ez-field" title="Select any concrete slab node to evaluate ACI 318-19 §22.6 punching shear">
+                                    <span>Slab Node</span>
+                                    <select class="ez-select ez-mono" value="@activePunchNode" @onchange="e => _interactivePunchNodeId = e.Value?.ToString()">
+                                        @foreach (string nid in slabNodeIds)
+                                        {
+                                            <option value="@nid">@nid</option>
+                                        }
+                                    </select>
+                                </label>
+                                <label class="ez-field" title="Critical perimeter type: Interior (4-sided αs=40), Edge (3-sided αs=30), Corner (2-sided αs=20)">
+                                    <span>Column Location</span>
+                                    <select class="ez-select"
+                                            value="@_interactivePunchLocation"
+                                            @onchange="e => { if (Enum.TryParse<Aci318ColumnLocation>(e.Value?.ToString(), out var loc)) _interactivePunchLocation = loc; }">
+                                        <option value="@Aci318ColumnLocation.Interior">Interior (4-sided)</option>
+                                        <option value="@Aci318ColumnLocation.Edge">Edge (3-sided)</option>
+                                        <option value="@Aci318ColumnLocation.Corner">Corner (2-sided)</option>
+                                    </select>
+                                </label>
+                                <label class="ez-field" title="Column dimension c1 (in)">
+                                    <span>Column c1 (in)</span>
+                                    <input type="number" min="4" max="96" step="1" class="ez-input ez-mono"
+                                           value="@_interactivePunchC1In.ToString("G4", CultureInfo.InvariantCulture)"
+                                           @onchange="e => { if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 4) _interactivePunchC1In = v; }" />
+                                </label>
+                                <label class="ez-field" title="Column dimension c2 (in)">
+                                    <span>Column c2 (in)</span>
+                                    <input type="number" min="4" max="96" step="1" class="ez-input ez-mono"
+                                           value="@_interactivePunchC2In.ToString("G4", CultureInfo.InvariantCulture)"
+                                           @onchange="e => { if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 4) _interactivePunchC2In = v; }" />
+                                </label>
+                                <label class="ez-field" title="Apply ACI 318-19 §22.5.5.1.3 size effect factor λs = min(1, sqrt(2/(1 + d/10)))">
+                                    <span>Size Effect λs</span>
+                                    <label class="ez-design-check-inline" style="min-height:28px;">
+                                        <input type="checkbox" @bind="_interactivePunchSizeEffect" />
+                                        <span>Apply §22.5.5.1.3 λs</span>
+                                    </label>
+                                </label>
+                            </div>
+
+                            @if (interactivePunch is not null)
+                            {
+                                <div class="ez-calc-summary-strip">
+                                    <div class="ez-calc-kv">
+                                        <span>Interactive Node</span>
+                                        <strong class="ez-mono">@interactivePunch.Description</strong>
+                                    </div>
+                                    <div class="ez-calc-kv">
+                                        <span>Critical Perimeter b0</span>
+                                        <strong class="ez-mono">@FormatSmallLen(interactivePunch.Result.CriticalPerimeterB0.Meters) (λs=@interactivePunch.Result.SizeEffectFactorLambdaS.ToString("F3", CultureInfo.InvariantCulture))</strong>
+                                    </div>
+                                    <div class="ez-calc-kv">
+                                        <span>Max Stress / φvc</span>
+                                        <strong class="ez-mono">@interactivePunch.Result.MaxFactoredShearStress.ToPsi().ToString("F1", CultureInfo.InvariantCulture) / @interactivePunch.Result.DesignConcreteShearStressPhiVc.ToPsi().ToString("F1", CultureInfo.InvariantCulture) psi</strong>
+                                    </div>
+                                    <div class="ez-calc-kv">
+                                        <span>Punching DCR</span>
+                                        <strong class="ez-mono">
+                                            <span class="ez-dcr-pill @GetDcrCssClass(interactivePunch.Result.GoverningDcr, interactivePunch.IsPassing)">
+                                                @FormatDcr(interactivePunch.Result.GoverningDcr) @(interactivePunch.IsPassing ? "PASS" : "FAIL")
+                                            </span>
+                                        </strong>
+                                    </div>
+                                </div>
+                            }
+                        }
+                    </div>
+
+                    @if (_activeSlabOrPunchTrace is { Steps.Count: > 0 })
+                    {
+                        <div class="ez-conc-metrics-card">
+                            <div class="ez-conc-card-header">
+                                <strong>Selected Trace: @_activeSlabOrPunchTitle</strong>
+                            </div>
+                            <div class="ez-trace-list">
+                                @foreach (CalculationTraceStep step in _activeSlabOrPunchTrace.Steps)
+                                {
+                                    <div class="ez-trace-card expanded">
+                                        <div class="ez-trace-header" style="cursor:default;">
+                                            <span class="ez-trace-ref ez-mono">@step.SectionReference</span>
+                                            <span class="ez-trace-title">@step.Title</span>
+                                            <span class="ez-trace-result ez-mono">@step.Result</span>
+                                        </div>
+                                        <div class="ez-trace-body">
+                                            <div class="ez-trace-row">
+                                                <span class="ez-trace-lbl">Formula</span>
+                                                <code class="ez-trace-val">@step.Formula</code>
+                                            </div>
+                                            <div class="ez-trace-row">
+                                                <span class="ez-trace-lbl">Substitution</span>
+                                                <code class="ez-trace-val">@step.Substitution</code>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
     else if (ActiveSubTab == DesignSubTab.Report)
     {
         List<MemberDesignSummary> reportMembers = GetReportMembers(report);
+        List<MemberDesignSummary> concreteReportMembers = reportMembers
+            .Where(m => m.IsEvaluated && m.CodeFamily is DesignCodeFamily.Aci318Beam or DesignCodeFamily.Aci318Column)
+            .ToList();
+
         <div class="ez-design-pane">
             <div class="ez-panel-toolbar no-print">
                 <div class="ez-panel-btn-row">
@@ -395,6 +1059,10 @@ else
                     <label class="ez-design-check-inline" title="Include step-by-step formula & substitution calculation traces">
                         <input type="checkbox" @bind="_reportIncludeTraces" />
                         <span>Detailed Traces</span>
+                    </label>
+                    <label class="ez-design-check-inline" title="Include concrete P-M curves and scaled cross-section diagrams">
+                        <input type="checkbox" @bind="_reportIncludeConcreteDiagrams" />
+                        <span>Concrete SVGs</span>
                     </label>
                 </div>
 
@@ -438,7 +1106,7 @@ else
                             <div><span>Model Entities:</span> <strong>@State.CurrentModel.Nodes.Count Nodes, @State.CurrentModel.Members.Count Members, @State.CurrentModel.Shells.Count Shells</strong></div>
                             <div><span>Load Combos:</span> <strong>@State.CurrentModel.LoadCombinations.Count Combinations / @State.CurrentModel.LoadCases.Count Cases</strong></div>
                             <div><span>Steel Method:</span> <strong>ANSI/AISC 360-22 (@State.DesignSettings.SteelMethod.ToString().ToUpperInvariant())</strong></div>
-                            <div><span>Stability Factors:</span> <strong>Kx=@State.DesignSettings.Kx.ToString("F2", CultureInfo.InvariantCulture), Ky=@State.DesignSettings.Ky.ToString("F2", CultureInfo.InvariantCulture), Lb=@(State.DesignSettings.ContinuouslyBracedCompressionFlange ? "0 (Braced)" : "L")</strong></div>
+                            <div><span>Concrete Code:</span> <strong>ACI 318-19 (fy=@(Stress.FromPascals(State.DesignSettings.RebarYieldStrengthPa).ToKsi().ToString("F0", CultureInfo.InvariantCulture)) ksi, @(State.DesignSettings.EnableColumnSlenderness ? "§6.6.4 Slender" : "Short"))</strong></div>
                         </div>
 
                         <div class="ez-rpt-signoff-grid" aria-label="Engineering author and checker verification block">
@@ -449,10 +1117,12 @@ else
                         </div>
                     </header>
 
+                    @{ int secIdx = 1; }
+
                     @if (_reportIncludeSummary)
                     {
                         <section class="ez-rpt-section">
-                            <h2 class="ez-rpt-h2">1. Governing Load Combination &amp; Unity Check Summary</h2>
+                            <h2 class="ez-rpt-h2">@(secIdx++). Governing Load Combination &amp; Unity Check Summary</h2>
                             <table class="ez-rpt-table">
                                 <thead>
                                     <tr>
@@ -491,10 +1161,153 @@ else
                         </section>
                     }
 
+                    @if (concreteReportMembers.Count > 0)
+                    {
+                        <section class="ez-rpt-section">
+                            <h2 class="ez-rpt-h2">@(secIdx++). ACI 318-19 Concrete Reinforcement &amp; Detailing Schedule</h2>
+                            <table class="ez-rpt-table">
+                                <thead>
+                                    <tr>
+                                        <th>Member</th>
+                                        <th>Section</th>
+                                        <th>Role</th>
+                                        <th>Longitudinal Rebar</th>
+                                        <th>Stirrups / Ties</th>
+                                        <th>Cover</th>
+                                        <th>N.A. c / Block a</th>
+                                        <th>Phase 7 Summary (§6.6.4 / §22.7 / §24.2)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (MemberDesignSummary cm in concreteReportMembers)
+                                    {
+                                        if (cm.GoverningConcreteColumnDetail is { } col)
+                                        {
+                                            (double? cM, double? aM) = ResolveColumnNeutralAxisAndStressBlock(col);
+                                            <tr>
+                                                <td class="ez-mono">@cm.MemberId</td>
+                                                <td class="ez-mono">@cm.SectionName</td>
+                                                <td>Column (@col.Parameters.ConfinementType)</td>
+                                                <td class="ez-mono">@($"{col.Parameters.Bars.Count}-{col.LongitudinalBar.Designation} (ρg={(col.BiaxialResult.ReinforcementRatioRhoG * 100.0):F2}%)")</td>
+                                                <td class="ez-mono">@($"{col.TieBar.Designation} @ {FormatSmallLen(col.TieSpacing.Meters)}")</td>
+                                                <td class="ez-mono">@FormatSmallLen(col.ClearCover.Meters)</td>
+                                                <td class="ez-mono">@(cM.HasValue && aM.HasValue ? $"c={FormatSmallLen(cM.Value)}, a={FormatSmallLen(aM.Value)}" : "—")</td>
+                                                <td class="ez-mono">@($"δns,x={col.BiaxialResult.SlendernessX.MomentMagnifierDeltaNs:F2}, δns,y={col.BiaxialResult.SlendernessY.MomentMagnifierDeltaNs:F2}, Bresler={FormatDcr(col.BiaxialResult.LoadContour.DemandCapacityRatio)}")</td>
+                                            </tr>
+                                        }
+                                        else if (cm.GoverningConcreteBeamDetail is { } bm)
+                                        {
+                                            string longRebar = bm.EffectiveTensionLayout is not null
+                                                ? (bm.EffectiveCompressionLayout is not null
+                                                    ? $"{bm.EffectiveTensionLayout.ShortCallout} bot / {bm.EffectiveCompressionLayout.ShortCallout} top"
+                                                    : bm.EffectiveTensionLayout.Callout)
+                                                : $"As={bm.Parameters.TensionSteelArea.ToSquareInches():F2} in²";
+                                            string p7Notes = bm.TorsionResult is { IsTorsionRequired: true } tRes
+                                                ? $"Torsion DCR={FormatDcr(tRes.GoverningDcr)}"
+                                                : "Torsion < φTth";
+                                            if (bm.DeflectionResult is { } dRes)
+                                            {
+                                                p7Notes += $"; Δtot={dRes.TotalPostAttachmentDeflection.ToInches():F3}\" ({(dRes.IsPassing ? "OK" : "NG")})";
+                                            }
+                                            <tr>
+                                                <td class="ez-mono">@cm.MemberId</td>
+                                                <td class="ez-mono">@cm.SectionName</td>
+                                                <td>Beam</td>
+                                                <td class="ez-mono">@longRebar</td>
+                                                <td class="ez-mono">@($"{bm.StirrupBar.Designation} @ {FormatSmallLen(bm.StirrupSpacing.Meters)}")</td>
+                                                <td class="ez-mono">@FormatSmallLen(bm.ClearCover.Meters)</td>
+                                                <td class="ez-mono">@($"c={FormatSmallLen(bm.BeamResult.Flexure.NeutralAxisDepth.Meters)}, a={FormatSmallLen(bm.BeamResult.Flexure.CompressionBlockDepth.Meters)}")</td>
+                                                <td class="ez-mono">@p7Notes</td>
+                                            </tr>
+                                        }
+                                    }
+                                </tbody>
+                            </table>
+                        </section>
+                    }
+
+                    @if (report.SlabEvaluatedCount > 0 || report.PunchingEvaluatedCount > 0)
+                    {
+                        <section class="ez-rpt-section">
+                            <h2 class="ez-rpt-h2">@(secIdx++). ACI 318-19 Two-Way Slab Wood-Armer &amp; §22.6 Punching Shear</h2>
+                            @if (report.SlabEvaluatedCount > 0)
+                            {
+                                <table class="ez-rpt-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Shell</th>
+                                            <th>h</th>
+                                            <th>Combo</th>
+                                            <th>Mx,bot* (kN·m/m)</th>
+                                            <th>My,bot* (kN·m/m)</th>
+                                            <th>Mx,top* (kN·m/m)</th>
+                                            <th>My,top* (kN·m/m)</th>
+                                            <th>Bottom X / Y</th>
+                                            <th>Top X / Y</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (SlabElementDesignSummary sl in report.SlabResults)
+                                        {
+                                            WoodArmerMoments wm = sl.Result.WoodArmerMoments;
+                                            <tr>
+                                                <td class="ez-mono">@sl.ShellId</td>
+                                                <td class="ez-mono">@FormatSmallLen(sl.Thickness.Meters)</td>
+                                                <td class="ez-mono">@sl.GoverningComboId</td>
+                                                <td class="ez-mono">@((wm.BottomMomentXNmPerM / 1000.0).ToString("F2", CultureInfo.InvariantCulture))</td>
+                                                <td class="ez-mono">@((wm.BottomMomentYNmPerM / 1000.0).ToString("F2", CultureInfo.InvariantCulture))</td>
+                                                <td class="ez-mono">@((wm.TopMomentXNmPerM / 1000.0).ToString("F2", CultureInfo.InvariantCulture))</td>
+                                                <td class="ez-mono">@((wm.TopMomentYNmPerM / 1000.0).ToString("F2", CultureInfo.InvariantCulture))</td>
+                                                <td class="ez-mono">@sl.Result.BottomX.Callout / @sl.Result.BottomY.Callout</td>
+                                                <td class="ez-mono">@sl.Result.TopX.Callout / @sl.Result.TopY.Callout</td>
+                                                <td><strong>@(sl.IsPassing ? "PASS" : "FAIL")</strong></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                            @if (report.PunchingEvaluatedCount > 0)
+                            {
+                                <table class="ez-rpt-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Joint Node</th>
+                                            <th>Description</th>
+                                            <th>Combo</th>
+                                            <th>Vu (@State.ActiveUnits.ForceSymbol)</th>
+                                            <th>b0</th>
+                                            <th>vu,max (psi)</th>
+                                            <th>φvc (psi)</th>
+                                            <th>DCR</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (PunchingShearDesignSummary ps in report.PunchingShearResults)
+                                        {
+                                            <tr>
+                                                <td class="ez-mono">@ps.JointNodeId</td>
+                                                <td>@ps.Description</td>
+                                                <td class="ez-mono">@ps.GoverningComboId</td>
+                                                <td class="ez-mono">@FormatForce(ps.Demands.FactoredShear)</td>
+                                                <td class="ez-mono">@FormatSmallLen(ps.Result.CriticalPerimeterB0.Meters)</td>
+                                                <td class="ez-mono">@ps.Result.MaxFactoredShearStress.ToPsi().ToString("F1", CultureInfo.InvariantCulture)</td>
+                                                <td class="ez-mono">@ps.Result.DesignConcreteShearStressPhiVc.ToPsi().ToString("F1", CultureInfo.InvariantCulture)</td>
+                                                <td class="ez-mono"><strong>@FormatDcr(ps.Result.GoverningDcr)</strong></td>
+                                                <td><strong>@(ps.IsPassing ? "PASS" : "FAIL")</strong></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </section>
+                    }
+
                     @if (_reportIncludeTraces)
                     {
                         <section class="ez-rpt-section">
-                            <h2 class="ez-rpt-h2">@(_reportIncludeSummary ? "2." : "1.") Detailed Step-by-Step Code Calculation Sheets</h2>
+                            <h2 class="ez-rpt-h2">@(secIdx++). Detailed Step-by-Step Code Calculation Sheets</h2>
                             @foreach (MemberDesignSummary m in reportMembers.Where(x => x.IsEvaluated))
                             {
                                 <div class="ez-rpt-member-block">
@@ -502,6 +1315,52 @@ else
                                         <span><strong>Member @m.MemberId</strong> — @m.SectionName (@m.MaterialName), L = @FormatLen(m.MemberLength)</span>
                                         <span>@m.CodeLabel | Gov: @m.GoverningComboId | DCR = <strong>@FormatDcr(m.GoverningDcr)</strong> (@(m.IsPassing ? "PASS" : "FAIL"))</span>
                                     </div>
+
+                                    @if (_reportIncludeConcreteDiagrams && m.GoverningConcreteColumnDetail is { } colRep)
+                                    {
+                                        (double? cColM, double? aColM) = ResolveColumnNeutralAxisAndStressBlock(colRep);
+                                        <div class="ez-rpt-svg-grid">
+                                            <ConcretePmDiagram CurveX="colRep.BiaxialResult.CurveX"
+                                                               CurveY="colRep.BiaxialResult.CurveY"
+                                                               Units="State.ActiveUnits"
+                                                               Title="@($"Column {m.MemberId} P-M Interaction")"
+                                                               CompactPrintMode="true" />
+                                            <ConcreteSectionSvg WidthMeters="colRep.Parameters.WidthX.Meters"
+                                                                DepthMeters="colRep.Parameters.DepthY.Meters"
+                                                                ClearCoverMeters="colRep.ClearCover.Meters"
+                                                                StirrupBar="colRep.TieBar"
+                                                                ColumnBars="colRep.Parameters.Bars"
+                                                                ColumnBarDiameterMeters="colRep.LongitudinalBar.Diameter.Meters"
+                                                                NeutralAxisDepthMeters="cColM"
+                                                                StressBlockDepthMeters="aColM"
+                                                                SectionLabel="@($"Column {m.MemberId} Section")"
+                                                                RebarCallout="@($"{colRep.Parameters.Bars.Count}-{colRep.LongitudinalBar.Designation}")"
+                                                                StirrupCallout="@($"{colRep.TieBar.Designation} @ {FormatSmallLen(colRep.TieSpacing.Meters)}")"
+                                                                Units="State.ActiveUnits"
+                                                                CompactPrintMode="true" />
+                                        </div>
+                                    }
+                                    else if (_reportIncludeConcreteDiagrams && m.GoverningConcreteBeamDetail is { } beamRep)
+                                    {
+                                        <div class="ez-rpt-svg-grid">
+                                            <ConcreteSectionSvg WidthMeters="beamRep.Parameters.WebWidth.Meters"
+                                                                DepthMeters="beamRep.Parameters.OverallDepth.Meters"
+                                                                FlangeWidthMeters="beamRep.Parameters.EffectiveFlangeWidth?.Meters"
+                                                                FlangeThicknessMeters="beamRep.Parameters.FlangeThickness?.Meters"
+                                                                ClearCoverMeters="beamRep.ClearCover.Meters"
+                                                                StirrupBar="beamRep.StirrupBar"
+                                                                TensionLayout="beamRep.EffectiveTensionLayout"
+                                                                CompressionLayout="beamRep.EffectiveCompressionLayout"
+                                                                NeutralAxisDepthMeters="beamRep.BeamResult.Flexure.NeutralAxisDepth.Meters"
+                                                                StressBlockDepthMeters="beamRep.BeamResult.Flexure.CompressionBlockDepth.Meters"
+                                                                SectionLabel="@($"Beam {m.MemberId} Section")"
+                                                                RebarCallout="@(beamRep.EffectiveTensionLayout?.Callout ?? $"As={beamRep.Parameters.TensionSteelArea.ToSquareInches():F2} in²")"
+                                                                StirrupCallout="@($"{beamRep.StirrupBar.Designation} @ {FormatSmallLen(beamRep.StirrupSpacing.Meters)}")"
+                                                                Units="State.ActiveUnits"
+                                                                CompactPrintMode="true" />
+                                        </div>
+                                    }
+
                                     <table class="ez-rpt-table ez-rpt-trace-table">
                                         <thead>
                                             <tr>
@@ -551,7 +1410,7 @@ else
         DesignCheckSettings s = State.DesignSettings;
         <div class="ez-inspector-form">
             <div class="ez-panel-toolbar">
-                <span class="ez-panel-hint">Configure code design methodology, stability factors, and material-specific defaults.</span>
+                <span class="ez-panel-hint">Configure code design methodology, stability factors, and ACI 318-19 / NDS defaults.</span>
                 <button type="button" class="ez-btn ez-btn-xs" title="Reset all Step 10 design parameters to defaults" @onclick="ResetSettings">
                     Reset Defaults
                 </button>
@@ -640,7 +1499,26 @@ else
                         <option value="@Aci318ConfinementType.Spiral">Spiral (phi = 0.75)</option>
                     </select>
                 </label>
-                <label class="ez-field" title="Default beam tension reinforcement ratio rho = As/(b*d)">
+                <label class="ez-field" title="Automatically select ASTM #4-#11 beam bars per ACI 318-19 §9.6.1.2, §24.3.2 & §25.2.1">
+                    <span>Beam Rebar Sizing</span>
+                    <label class="ez-design-check-inline" style="min-height:28px;">
+                        <input type="checkbox" checked="@s.AutoSizeConcreteBeamRebar"
+                               @onchange="e => State.UpdateDesignSettings(s with { AutoSizeConcreteBeamRebar = e.Value is bool b && b })" />
+                        <span>Auto-Size Beam Bars</span>
+                    </label>
+                </label>
+                <label class="ez-field" title="Enable ACI 318-19 §6.6.4 nonsway slenderness moment magnification for concrete columns">
+                    <span>Column Slenderness</span>
+                    <label class="ez-design-check-inline" style="min-height:28px;">
+                        <input type="checkbox" checked="@s.EnableColumnSlenderness"
+                               @onchange="e => State.UpdateDesignSettings(s with { EnableColumnSlenderness = e.Value is bool b && b })" />
+                        <span>§6.6.4 Magnification</span>
+                    </label>
+                </label>
+            </div>
+
+            <div class="ez-form-row">
+                <label class="ez-field" title="Default beam tension reinforcement ratio rho = As/(b*d) when auto-sizing is off">
                     <span>Beam Steel Ratio (ρ)</span>
                     <input type="number" step="0.002" min="0.002" max="0.04" class="ez-input ez-mono"
                            value="@s.ConcreteBeamSteelRatio.ToString("G4", CultureInfo.InvariantCulture)"
@@ -651,6 +1529,57 @@ else
                     <input type="number" step="0.005" min="0.005" max="0.08" class="ez-input ez-mono"
                            value="@s.ConcreteColumnSteelRatio.ToString("G4", CultureInfo.InvariantCulture)"
                            @onchange="e => UpdatePositiveDouble(e, v => s with { ConcreteColumnSteelRatio = Math.Clamp(v, 0.005, 0.08) })" />
+                </label>
+                <label class="ez-field" title="Sustained axial load ratio β_dns = Pu,sus / Pu for §6.6.4.4.4">
+                    <span>Column β_dns (Sustained)</span>
+                    <input type="number" step="0.05" min="0.0" max="1.0" class="ez-input ez-mono"
+                           value="@s.ColumnSustainedBetaDns.ToString("F2", CultureInfo.InvariantCulture)"
+                           @onchange="e => { if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v)) State.UpdateDesignSettings(s with { ColumnSustainedBetaDns = Math.Clamp(v, 0.0, 1.0) }); }" />
+                </label>
+                <label class="ez-field" title="Default beam torsion classification (§22.7.3)">
+                    <span>Beam Torsion (§22.7.3)</span>
+                    <select class="ez-select" value="@s.DefaultTorsionType"
+                            @onchange="e => { if (Enum.TryParse<Aci318TorsionType>(e.Value?.ToString(), out var t)) State.UpdateDesignSettings(s with { DefaultTorsionType = t }); }">
+                        <option value="@Aci318TorsionType.Equilibrium">Equilibrium</option>
+                        <option value="@Aci318TorsionType.Compatibility">Compatibility</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="ez-form-row">
+                <label class="ez-field" title="Default two-way slab X-direction bar size for Wood-Armer design">
+                    <span>Slab Bar X</span>
+                    <select class="ez-select ez-mono" value="@s.SlabBarNumberX"
+                            @onchange="e => { if (int.TryParse(e.Value?.ToString(), out int b)) State.UpdateDesignSettings(s with { SlabBarNumberX = b }); }">
+                        @foreach (Aci318RebarSize b in Aci318RebarCatalog.CommonBeamBars)
+                        {
+                            <option value="@b.BarNumber">@b.Designation</option>
+                        }
+                    </select>
+                </label>
+                <label class="ez-field" title="Default two-way slab Y-direction bar size for Wood-Armer design">
+                    <span>Slab Bar Y</span>
+                    <select class="ez-select ez-mono" value="@s.SlabBarNumberY"
+                            @onchange="e => { if (int.TryParse(e.Value?.ToString(), out int b)) State.UpdateDesignSettings(s with { SlabBarNumberY = b }); }">
+                        @foreach (Aci318RebarSize b in Aci318RebarCatalog.CommonBeamBars)
+                        {
+                            <option value="@b.BarNumber">@b.Designation</option>
+                        }
+                    </select>
+                </label>
+                <label class="ez-field" title="Apply ACI 318-19 §22.5.5.1.3 size effect modification factor λs in punching shear">
+                    <span>Punching Size Effect</span>
+                    <label class="ez-design-check-inline" style="min-height:28px;">
+                        <input type="checkbox" checked="@s.PunchingApplySizeEffectFactor"
+                               @onchange="e => State.UpdateDesignSettings(s with { PunchingApplySizeEffectFactor = e.Value is bool b && b })" />
+                        <span>Apply λs (§22.5.5.1.3)</span>
+                    </label>
+                </label>
+                <label class="ez-field" title="Reinforcing steel yield strength fy (ksi)">
+                    <span>Rebar Yield fy (ksi)</span>
+                    <input type="number" step="5" min="40" max="100" class="ez-input ez-mono"
+                           value="@Stress.FromPascals(s.RebarYieldStrengthPa).ToKsi().ToString("F0", CultureInfo.InvariantCulture)"
+                           @onchange="e => UpdatePositiveDouble(e, v => s with { RebarYieldStrengthPa = Stress.FromKsi(Math.Clamp(v, 40.0, 100.0)).Pascals })" />
                 </label>
             </div>
 
@@ -699,11 +1628,14 @@ else
         /// <summary>Expandable step-by-step code calculation trace sheet.</summary>
         CalcSheet = 1,
 
+        /// <summary>ACI 318-19 two-way slab Wood-Armer and §22.6 punching shear evaluation.</summary>
+        SlabAndPunching = 2,
+
         /// <summary>Print-ready engineering calculation report view.</summary>
-        Report = 2,
+        Report = 3,
 
         /// <summary>Code design methodology and stability factor settings.</summary>
-        Settings = 3,
+        Settings = 4,
     }
 
     private enum ReportScope { AllEvaluated, SelectedOnly, FailingOnly }
@@ -713,15 +1645,36 @@ else
     private string? _selectedComboId;
     private readonly HashSet<int> _collapsedSteps = [];
     private bool _copiedTrace;
+    private bool _showConcreteOverrides = true;
     private ReportScope _reportScope = ReportScope.AllEvaluated;
     private bool _reportIncludeSummary = true;
     private bool _reportIncludeTraces = true;
+    private bool _reportIncludeConcreteDiagrams = true;
+
+    private string? _selectedSlabId;
+    private string? _selectedPunchNodeId;
+    private CalculationTrace? _activeSlabOrPunchTrace;
+    private string _activeSlabOrPunchTitle = string.Empty;
+
+    private string? _interactivePunchNodeId;
+    private Aci318ColumnLocation _interactivePunchLocation = Aci318ColumnLocation.Interior;
+    private double _interactivePunchC1In = 16.0;
+    private double _interactivePunchC2In = 16.0;
+    private bool _interactivePunchSizeEffect = true;
 
     /// <summary>Gets or sets the active Step 10 sub-view controlled by the dock header tabs.</summary>
     [Parameter] public DesignSubTab ActiveSubTab { get; set; } = DesignSubTab.Summary;
 
     /// <summary>Invoked when the user switches sub-tabs from inside the Design panel.</summary>
     [Parameter] public EventCallback<DesignSubTab> ActiveSubTabChanged { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => State.StateChanged -= OnStateChanged;
 
     private IEnumerable<MemberDesignSummary> FilteredSummaries(ModelDesignReport report) =>
         _onlyFailing
@@ -765,6 +1718,130 @@ else
         ReportScope.FailingOnly => report.OrderedSummaries.Where(m => m.IsEvaluated && !m.IsPassing).ToList(),
         _ => report.OrderedSummaries.Where(m => m.IsEvaluated).ToList(),
     };
+
+    private IReadOnlyList<string> GetConcreteSlabNodeIds()
+    {
+        var set = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (ShellElement shell in State.CurrentModel.Shells.Values)
+        {
+            if (State.CurrentModel.Materials.TryGetValue(shell.MaterialId, out Material? mat) &&
+                mat.Category == MaterialCategory.Concrete)
+            {
+                foreach (string nid in shell.NodeIds)
+                {
+                    set.Add(nid);
+                }
+            }
+        }
+
+        return [.. set];
+    }
+
+    private void SelectSlabTrace(SlabElementDesignSummary sl)
+    {
+        _selectedSlabId = sl.ShellId;
+        _selectedPunchNodeId = null;
+        _activeSlabOrPunchTrace = sl.Result.Trace;
+        _activeSlabOrPunchTitle = $"Shell {sl.ShellId} ({sl.GoverningComboId}) — Wood-Armer & ACI 318-19 Flexure";
+    }
+
+    private void SelectPunchTrace(PunchingShearDesignSummary ps)
+    {
+        _selectedPunchNodeId = ps.JointNodeId;
+        _selectedSlabId = null;
+        _activeSlabOrPunchTrace = ps.Result.Trace;
+        _activeSlabOrPunchTitle = $"{ps.Description} ({ps.GoverningComboId}) — ACI 318-19 §22.6 Punching Shear";
+    }
+
+    private static (double? NeutralAxisM, double? StressBlockM) ResolveColumnNeutralAxisAndStressBlock(ConcreteColumnComboDetail col)
+    {
+        double puN = col.BiaxialResult.Demands.FactoredAxialForce.Newtons;
+        double beta1 = col.BiaxialResult.Beta1;
+        IReadOnlyList<Aci318PmCurveCoordinate> pts = col.BiaxialResult.CurveX.Points;
+
+        double? cM = null;
+        for (int i = 0; i < pts.Count - 1; i++)
+        {
+            double p1 = pts[i].DesignAxial.Newtons;
+            double p2 = pts[i + 1].DesignAxial.Newtons;
+            if ((puN <= p1 + 1e-3 && puN >= p2 - 1e-3) || (puN >= p1 - 1e-3 && puN <= p2 + 1e-3))
+            {
+                if (pts[i].NeutralAxisDepth.HasValue && pts[i + 1].NeutralAxisDepth.HasValue)
+                {
+                    double dp = p2 - p1;
+                    double t = Math.Abs(dp) > 1e-9 ? Math.Clamp((puN - p1) / dp, 0.0, 1.0) : 0.0;
+                    cM = pts[i].NeutralAxisDepth!.Value.Meters + (t * (pts[i + 1].NeutralAxisDepth!.Value.Meters - pts[i].NeutralAxisDepth!.Value.Meters));
+                    break;
+                }
+            }
+        }
+
+        cM ??= col.BiaxialResult.CurveX.BalancedPoint.NeutralAxisDepth?.Meters;
+        double? aM = cM.HasValue ? Math.Min(beta1 * cM.Value, col.Parameters.DepthY.Meters) : null;
+        return (cM, aM);
+    }
+
+    private void UpdateMemberOverride(string memberId, Func<ConcreteMemberRebarOverride, ConcreteMemberRebarOverride> updater)
+    {
+        DesignCheckSettings s = State.DesignSettings;
+        ConcreteMemberRebarOverride current = s.ConcreteMemberOverrides.GetValueOrDefault(memberId) ?? new ConcreteMemberRebarOverride();
+        ConcreteMemberRebarOverride next = updater(current);
+        var map = next.HasAnyOverride
+            ? s.ConcreteMemberOverrides.SetItem(memberId, next)
+            : s.ConcreteMemberOverrides.Remove(memberId);
+        State.UpdateDesignSettings(s with { ConcreteMemberOverrides = map });
+    }
+
+    private void ClearMemberOverride(string memberId)
+    {
+        DesignCheckSettings s = State.DesignSettings;
+        if (s.ConcreteMemberOverrides.ContainsKey(memberId))
+        {
+            State.UpdateDesignSettings(s with { ConcreteMemberOverrides = s.ConcreteMemberOverrides.Remove(memberId) });
+        }
+    }
+
+    private void UpdateIntOverride(string memberId, ChangeEventArgs e, Func<ConcreteMemberRebarOverride, int, ConcreteMemberRebarOverride> updater)
+    {
+        if (int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int val) && val > 0)
+        {
+            UpdateMemberOverride(memberId, o => updater(o, val));
+        }
+    }
+
+    private void UpdateNonNegativeIntOverride(string memberId, ChangeEventArgs e, Func<ConcreteMemberRebarOverride, int, ConcreteMemberRebarOverride> updater)
+    {
+        if (int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int val) && val >= 0)
+        {
+            UpdateMemberOverride(memberId, o => updater(o, val));
+        }
+    }
+
+    private void UpdatePositiveDoubleOverride(string memberId, ChangeEventArgs e, Func<ConcreteMemberRebarOverride, double, ConcreteMemberRebarOverride> updater)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val) && double.IsFinite(val) && val > 0.0)
+        {
+            UpdateMemberOverride(memberId, o => updater(o, val));
+        }
+    }
+
+    private void UpdateNonNegativeDoubleOverride(string memberId, ChangeEventArgs e, Func<ConcreteMemberRebarOverride, double, ConcreteMemberRebarOverride> updater)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val) && double.IsFinite(val) && val >= 0.0)
+        {
+            UpdateMemberOverride(memberId, o => updater(o, val));
+        }
+    }
+
+    private void UpdateSmallLenOverride(string memberId, ChangeEventArgs e, Func<ConcreteMemberRebarOverride, double, ConcreteMemberRebarOverride> updater)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val) && double.IsFinite(val) && val > 0.0)
+        {
+            bool isMetric = State.ActiveUnits.Preset is UnitPreset.KnM or UnitPreset.NMm;
+            double meters = isMetric ? val / 1000.0 : Length.FromInches(val).Meters;
+            UpdateMemberOverride(memberId, o => updater(o, meters));
+        }
+    }
 
     private async Task RequestSubTab(DesignSubTab tab)
     {
@@ -874,6 +1951,22 @@ else
 
     private string FormatLen(Length len) =>
         $"{State.ActiveUnits.ToDisplay(len).ToString("F2", CultureInfo.InvariantCulture)} {State.ActiveUnits.LengthSymbol}";
+
+    private string FormatSmallLen(double meters)
+    {
+        bool isMetric = State.ActiveUnits.Preset is UnitPreset.KnM or UnitPreset.NMm;
+        return isMetric
+            ? $"{(meters * 1000.0).ToString("F0", CultureInfo.InvariantCulture)} mm"
+            : $"{Length.FromMeters(meters).ToInches().ToString("F2", CultureInfo.InvariantCulture)} in";
+    }
+
+    private string FormatSmallLenNumeric(double meters)
+    {
+        bool isMetric = State.ActiveUnits.Preset is UnitPreset.KnM or UnitPreset.NMm;
+        return isMetric
+            ? (meters * 1000.0).ToString("F0", CultureInfo.InvariantCulture)
+            : Length.FromMeters(meters).ToInches().ToString("F2", CultureInfo.InvariantCulture);
+    }
 
     private static string FormatDcr(double dcr) =>
         double.IsFinite(dcr) ? dcr.ToString("F3", CultureInfo.InvariantCulture) : "∞";

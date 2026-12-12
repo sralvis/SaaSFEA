@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SaaSFEA.Core.Design.Aci318;
 using SaaSFEA.Core.Design.Aisc360;
 using SaaSFEA.Core.Design.AisiS100;
@@ -43,6 +44,104 @@ public enum ConcreteMemberRole
 
     /// <summary>Force evaluation as an ACI 318-19 reinforced concrete column (P-M interaction).</summary>
     Column = 2,
+}
+
+/// <summary>
+/// Per-member ACI 318-19 reinforcement, confinement, slenderness, torsion, and serviceability overrides
+/// stored in canonical SI units (all properties nullable so only overridden fields apply).
+/// </summary>
+public sealed record ConcreteMemberRebarOverride
+{
+    /// <summary>Gets an optional member role override (<c>Auto</c>, <c>Beam</c>, or <c>Column</c>).</summary>
+    public ConcreteMemberRole? RoleOverride { get; init; }
+
+    /// <summary>Gets whether automated flexural rebar sizing is enabled for this beam (<c>null</c> inherits global setting).</summary>
+    public bool? AutoSizeRebar { get; init; }
+
+    /// <summary>Gets the manual ASTM tension bar number (3–11, 14, or 18) for beams when auto-sizing is disabled or overridden.</summary>
+    public int? TensionBarNumber { get; init; }
+
+    /// <summary>Gets the manual number of tension bars for beams.</summary>
+    public int? TensionBarCount { get; init; }
+
+    /// <summary>Gets the manual ASTM compression bar number (3–11, 14, or 18) for doubly reinforced beams.</summary>
+    public int? CompressionBarNumber { get; init; }
+
+    /// <summary>Gets the manual number of compression bars for beams.</summary>
+    public int? CompressionBarCount { get; init; }
+
+    /// <summary>Gets the ASTM transverse stirrup or column tie bar number (e.g., 3, 4, or 5).</summary>
+    public int? StirrupBarNumber { get; init; }
+
+    /// <summary>Gets the center-to-center transverse stirrup/tie spacing (<c>s</c>) in meters.</summary>
+    public double? StirrupSpacingMeters { get; init; }
+
+    /// <summary>Gets the clear concrete cover (<c>c_c</c>) to outer stirrup/tie in meters.</summary>
+    public double? ClearCoverMeters { get; init; }
+
+    /// <summary>Gets the nominal maximum coarse aggregate size (<c>d_agg</c>) in meters for ACI 318-19 §25.2.1 clear spacing.</summary>
+    public double? MaxAggregateSizeMeters { get; init; }
+
+    /// <summary>Gets the number of column perimeter bars along top/bottom faces (parallel to X-axis, &gt;= 2).</summary>
+    public int? ColumnBarsAlongX { get; init; }
+
+    /// <summary>Gets the number of column perimeter bars along left/right faces (parallel to Y-axis, &gt;= 2).</summary>
+    public int? ColumnBarsAlongY { get; init; }
+
+    /// <summary>Gets the ASTM longitudinal bar number (3–11, 14, or 18) for column perimeter bars.</summary>
+    public int? ColumnBarNumber { get; init; }
+
+    /// <summary>Gets the optional column confinement override (Tied or Spiral).</summary>
+    public Aci318ConfinementType? ConfinementOverride { get; init; }
+
+    /// <summary>Gets whether ACI 318-19 §6.6.4 nonsway slenderness moment magnification is evaluated for this column.</summary>
+    public bool? EnableSlenderness { get; init; }
+
+    /// <summary>Gets the column effective length factor about the X-axis (<c>k_x</c>) for §6.6.4 slenderness.</summary>
+    public double? EffectiveLengthFactorKx { get; init; }
+
+    /// <summary>Gets the column effective length factor about the Y-axis (<c>k_y</c>) for §6.6.4 slenderness.</summary>
+    public double? EffectiveLengthFactorKy { get; init; }
+
+    /// <summary>Gets the column sustained axial load ratio (<c>beta_dns</c> in [0, 1]) for §6.6.4.4.4.</summary>
+    public double? SustainedLoadRatioBetaDns { get; init; }
+
+    /// <summary>Gets the beam torsion classification override (Equilibrium vs Compatibility per §22.7.3).</summary>
+    public Aci318TorsionType? TorsionType { get; init; }
+
+    /// <summary>Gets the beam serviceability deflection support condition override for §24.2.</summary>
+    public Aci318DeflectionSupportCondition? DeflectionSupportCondition { get; init; }
+
+    /// <summary>Gets the allowable immediate live-load deflection span ratio denominator (e.g., 360 for <c>L/360</c>).</summary>
+    public double? LiveDeflectionLimitRatio { get; init; }
+
+    /// <summary>Gets the allowable post-attachment total deflection span ratio denominator (e.g., 240 for <c>L/240</c>).</summary>
+    public double? TotalDeflectionLimitRatio { get; init; }
+
+    /// <summary>Gets whether any override field is populated.</summary>
+    public bool HasAnyOverride =>
+        RoleOverride.HasValue ||
+        AutoSizeRebar.HasValue ||
+        TensionBarNumber.HasValue ||
+        TensionBarCount.HasValue ||
+        CompressionBarNumber.HasValue ||
+        CompressionBarCount.HasValue ||
+        StirrupBarNumber.HasValue ||
+        StirrupSpacingMeters.HasValue ||
+        ClearCoverMeters.HasValue ||
+        MaxAggregateSizeMeters.HasValue ||
+        ColumnBarsAlongX.HasValue ||
+        ColumnBarsAlongY.HasValue ||
+        ColumnBarNumber.HasValue ||
+        ConfinementOverride.HasValue ||
+        EnableSlenderness.HasValue ||
+        EffectiveLengthFactorKx.HasValue ||
+        EffectiveLengthFactorKy.HasValue ||
+        SustainedLoadRatioBetaDns.HasValue ||
+        TorsionType.HasValue ||
+        DeflectionSupportCondition.HasValue ||
+        LiveDeflectionLimitRatio.HasValue ||
+        TotalDeflectionLimitRatio.HasValue;
 }
 
 /// <summary>
@@ -93,7 +192,10 @@ public sealed record DesignCheckSettings
     /// <summary>Gets the ACI 318-19 column confinement type (Tied or Spiral).</summary>
     public Aci318ConfinementType ConcreteConfinement { get; init; } = Aci318ConfinementType.Tied;
 
-    /// <summary>Gets the default longitudinal tension steel ratio (<c>rho = A_s / (b*d)</c>) for concrete beams.</summary>
+    /// <summary>Gets whether ACI 318-19 concrete beams automatically size practical ASTM rebar layouts.</summary>
+    public bool AutoSizeConcreteBeamRebar { get; init; } = true;
+
+    /// <summary>Gets the default longitudinal tension steel ratio (<c>rho = A_s / (b*d)</c>) for concrete beams when auto-sizing is disabled or infeasible.</summary>
     public double ConcreteBeamSteelRatio { get; init; } = 0.010;
 
     /// <summary>Gets the default total longitudinal steel ratio (<c>rho_g = A_st / (b*h)</c>) for concrete columns.</summary>
@@ -101,6 +203,15 @@ public sealed record DesignCheckSettings
 
     /// <summary>Gets the concrete cover to centroid of outermost bar (<c>d'</c>) in meters (default 2.5 in).</summary>
     public double ConcreteCoverMeters { get; init; } = 0.0635;
+
+    /// <summary>Gets the clear concrete cover to outer transverse stirrups/ties in meters (default 1.5 in per ACI 318-19 Table 20.5.1.3.1).</summary>
+    public double ConcreteClearCoverMeters { get; init; } = 0.0381;
+
+    /// <summary>Gets the default ASTM stirrup/tie bar number for concrete beams and columns (default #3).</summary>
+    public int DefaultBeamStirrupBarNumber { get; init; } = 3;
+
+    /// <summary>Gets the default ASTM longitudinal bar number for concrete columns (default #8).</summary>
+    public int DefaultColumnBarNumber { get; init; } = 8;
 
     /// <summary>Gets the transverse stirrup area (<c>A_v</c>) in square meters (default 0.22 in² for #3 U-stirrup).</summary>
     public double StirrupAreaSquareMeters { get; init; } = 0.0001419352;
@@ -110,6 +221,37 @@ public sealed record DesignCheckSettings
 
     /// <summary>Gets the reinforcing steel yield strength (<c>f_y</c>) in Pascals (default 60 ksi).</summary>
     public double RebarYieldStrengthPa { get; init; } = 413_685_437.59;
+
+    /// <summary>Gets whether ACI 318-19 §6.6.4 nonsway slenderness magnification is evaluated for concrete columns.</summary>
+    public bool EnableColumnSlenderness { get; init; } = true;
+
+    /// <summary>Gets the default sustained axial load ratio (<c>beta_dns</c>) for §6.6.4 column slenderness (default 0.60).</summary>
+    public double ColumnSustainedBetaDns { get; init; } = 0.60;
+
+    /// <summary>Gets the default beam torsion classification (§22.7.3 Equilibrium vs Compatibility).</summary>
+    public Aci318TorsionType DefaultTorsionType { get; init; } = Aci318TorsionType.Equilibrium;
+
+    /// <summary>Gets the clear concrete cover for two-way slabs in meters (default 0.75 in per Table 20.5.1.3.1).</summary>
+    public double SlabClearCoverMeters { get; init; } = 0.01905;
+
+    /// <summary>Gets the ASTM bar number for two-way slab X-direction reinforcement (default #5).</summary>
+    public int SlabBarNumberX { get; init; } = 5;
+
+    /// <summary>Gets the ASTM bar number for two-way slab Y-direction reinforcement (default #5).</summary>
+    public int SlabBarNumberY { get; init; } = 5;
+
+    /// <summary>Gets the default equivalent column dimension <c>c_1</c> in meters for point-supported slab punching shear (default 16 in).</summary>
+    public double PunchingColumnC1Meters { get; init; } = 0.4064;
+
+    /// <summary>Gets the default equivalent column dimension <c>c_2</c> in meters for point-supported slab punching shear (default 16 in).</summary>
+    public double PunchingColumnC2Meters { get; init; } = 0.4064;
+
+    /// <summary>Gets whether the ACI 318-19 §22.5.5.1.3 size effect factor <c>lambda_s</c> is applied in punching shear checks.</summary>
+    public bool PunchingApplySizeEffectFactor { get; init; } = true;
+
+    /// <summary>Gets per-member ACI 318-19 concrete reinforcement and parameter overrides keyed by member ID.</summary>
+    public ImmutableDictionary<string, ConcreteMemberRebarOverride> ConcreteMemberOverrides { get; init; } =
+        ImmutableDictionary<string, ConcreteMemberRebarOverride>.Empty;
 
     /// <summary>Gets the AWC NDS wood product family.</summary>
     public NdsWoodProductType WoodProductType { get; init; } = NdsWoodProductType.SawnLumber;
@@ -140,6 +282,36 @@ public sealed record DesignCheckSettings
 }
 
 /// <summary>
+/// Captures Phase 7 ACI 318-19 reinforced concrete beam detailing, auto-rebar sizing, torsion/shear,
+/// and cracked deflection results for visualization and reporting.
+/// </summary>
+public sealed record ConcreteBeamComboDetail(
+    Aci318BeamParameters Parameters,
+    Aci318BeamDesignResult BeamResult,
+    Aci318BeamSizingResult? SizingResult,
+    Aci318RebarLayout? EffectiveTensionLayout,
+    Aci318RebarLayout? EffectiveCompressionLayout,
+    Aci318TorsionShearResult? TorsionResult,
+    Aci318DeflectionResult? DeflectionResult,
+    Length ClearCover,
+    Aci318RebarSize StirrupBar,
+    Length StirrupSpacing);
+
+/// <summary>
+/// Captures Phase 7 ACI 318-19 reinforced concrete biaxial column detailing, slenderness magnification,
+/// and <c>(phi*P_n, phi*M_n)</c> interaction curve exports for visualization and reporting.
+/// </summary>
+public sealed record ConcreteColumnComboDetail(
+    Aci318BiaxialColumnParameters Parameters,
+    Aci318BiaxialColumnResult BiaxialResult,
+    Length ClearCover,
+    Aci318RebarSize LongitudinalBar,
+    int BarsAlongX,
+    int BarsAlongY,
+    Aci318RebarSize TieBar,
+    Length TieSpacing);
+
+/// <summary>
 /// Captures the code check outcome for a single member under a specific load case or combination.
 /// </summary>
 public sealed record MemberComboCheckResult(
@@ -154,7 +326,34 @@ public sealed record MemberComboCheckResult(
     Moment MinorMoment,
     Force MajorShear,
     Force MinorShear,
-    CalculationTrace Trace);
+    CalculationTrace Trace,
+    ConcreteBeamComboDetail? ConcreteBeamDetail = null,
+    ConcreteColumnComboDetail? ConcreteColumnDetail = null);
+
+/// <summary>
+/// Aggregates Wood-Armer two-way slab flexural design results for a concrete <see cref="SaaSFEA.Core.Model.ShellElement"/>.
+/// </summary>
+public sealed record SlabElementDesignSummary(
+    string ShellId,
+    Length Thickness,
+    string MaterialName,
+    string GoverningComboId,
+    string GoverningComboName,
+    Aci318SlabFlexureResult Result,
+    bool IsPassing);
+
+/// <summary>
+/// Aggregates ACI 318-19 §22.6 two-way punching shear evaluation results at a column-slab joint or point support.
+/// </summary>
+public sealed record PunchingShearDesignSummary(
+    string JointNodeId,
+    string Description,
+    string GoverningComboId,
+    string GoverningComboName,
+    Aci318PunchingShearParameters Parameters,
+    Aci318PunchingShearDemands Demands,
+    Aci318PunchingShearResult Result,
+    bool IsPassing);
 
 /// <summary>
 /// Aggregates the governing unity check (DCR), governing load combination, and all evaluated combinations
@@ -227,6 +426,15 @@ public sealed record MemberDesignSummary
 
     /// <summary>Gets all evaluated load combination/case results ordered by DCR descending.</summary>
     public IReadOnlyList<MemberComboCheckResult> AllComboChecks { get; init; } = [];
+
+    /// <summary>Gets the governing concrete beam Phase 7 detail record when evaluated under ACI 318-19 Beam design.</summary>
+    public ConcreteBeamComboDetail? GoverningConcreteBeamDetail { get; init; }
+
+    /// <summary>Gets the governing concrete column Phase 7 detail record when evaluated under ACI 318-19 Column design.</summary>
+    public ConcreteColumnComboDetail? GoverningConcreteColumnDetail { get; init; }
+
+    /// <summary>Gets whether per-member concrete reinforcement overrides were applied to this member.</summary>
+    public bool HasConcreteOverride { get; init; }
 }
 
 /// <summary>
@@ -260,4 +468,22 @@ public sealed record ModelDesignReport
 
     /// <summary>Gets the member ID with the highest governing DCR, if any.</summary>
     public string? PeakMemberId { get; init; }
+
+    /// <summary>Gets Wood-Armer two-way slab flexural design results for concrete shell elements.</summary>
+    public IReadOnlyList<SlabElementDesignSummary> SlabResults { get; init; } = [];
+
+    /// <summary>Gets ACI 318-19 §22.6 two-way punching shear results for detected column-slab joints.</summary>
+    public IReadOnlyList<PunchingShearDesignSummary> PunchingShearResults { get; init; } = [];
+
+    /// <summary>Gets the count of evaluated concrete slab shell elements.</summary>
+    public int SlabEvaluatedCount => SlabResults.Count;
+
+    /// <summary>Gets the count of passing concrete slab shell elements.</summary>
+    public int SlabPassingCount => SlabResults.Count(s => s.IsPassing);
+
+    /// <summary>Gets the count of evaluated punching shear joints.</summary>
+    public int PunchingEvaluatedCount => PunchingShearResults.Count;
+
+    /// <summary>Gets the count of passing punching shear joints.</summary>
+    public int PunchingPassingCount => PunchingShearResults.Count(p => p.IsPassing);
 }

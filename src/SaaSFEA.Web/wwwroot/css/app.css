@@ -548,3 +548,105 @@ pre,
     border-radius: 6px;
     overflow: hidden;
 }
+
+/* Reusable ACI 318-19 Concrete SVG Visualization Cards */
+.ez-conc-viz-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--ez-border);
+    border-radius: 6px;
+    background-color: var(--ez-bg-secondary);
+}
+
+.ez-conc-viz-card.print-compact {
+    padding: 8px;
+    gap: 4px;
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+}
+
+.ez-conc-viz-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ez-conc-viz-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ez-text-primary);
+}
+
+.ez-conc-viz-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.ez-conc-svg {
+    width: 100%;
+    height: auto;
+    max-height: 310px;
+    display: block;
+}
+
+.ez-conc-viz-card.print-compact .ez-conc-svg {
+    max-height: 220px;
+}
+
+.ez-conc-viz-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 10.5px;
+    color: var(--ez-text-secondary);
+}
+
+.ez-conc-viz-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.ez-leg-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 4px;
+    border-radius: 2px;
+}
+
+.ez-leg-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.ez-leg-dash {
+    display: inline-block;
+    width: 14px;
+    height: 0;
+    border-top: 2px dashed var(--ez-text-secondary);
+}
+
+.ez-conc-viz-readout {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 5px 8px;
+    border-radius: 4px;
+    background-color: var(--ez-bg-primary);
+    border: 1px solid var(--ez-border);
+    font-size: 11px;
+    color: var(--ez-text-primary);
+}

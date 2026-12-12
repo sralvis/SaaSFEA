@@ -1,0 +1,336 @@
+@using System.Globalization
+@using SaaSFEA.Core.Design.Aci318
+@using SaaSFEA.Core.Units
+
+@if (ActiveCurve is not null)
+{
+    <div class="ez-conc-viz-card @(CompactPrintMode ? "print-compact" : "")">
+        <div class="ez-conc-viz-head">
+            <div class="ez-conc-viz-title">
+                <span>@Title</span>
+                <span class="ez-badge ez-badge-accent ez-mono">@ActiveCurve.AxisLabel</span>
+            </div>
+            @if (!CompactPrintMode)
+            {
+                <div class="ez-conc-viz-controls">
+                    @if (CurveX is not null && CurveY is not null)
+                    {
+                        <div class="ez-segmented" role="group" aria-label="Bending axis selector">
+                            <button type="button"
+                                    class="ez-segmented-btn @(!_useYAxis ? "active" : "")"
+                                    title="Plot X-axis bending P-Mx interaction diagram"
+                                    @onclick="() => SelectAxis(false)">
+                                X-Axis (Mx)
+                            </button>
+                            <button type="button"
+                                    class="ez-segmented-btn @(_useYAxis ? "active" : "")"
+                                    title="Plot Y-axis bending P-My interaction diagram"
+                                    @onclick="() => SelectAxis(true)">
+                                Y-Axis (My)
+                            </button>
+                        </div>
+                    }
+                    <label class="ez-design-check-inline" title="Overlay nominal (unfactored) Pn vs Mn strength envelope">
+                        <input type="checkbox" @bind="_showNominal" />
+                        <span>Nominal (Pn, Mn)</span>
+                    </label>
+                </div>
+            }
+        </div>
+
+        @{
+            double svgW = 540.0;
+            double svgH = 330.0;
+            double padL = 64.0;
+            double padR = 24.0;
+            double padT = 20.0;
+            double padB = 42.0;
+            double plotW = svgW - padL - padR;
+            double plotH = svgH - padT - padB;
+
+            UnitSystem u = Units ?? UnitSystem.FromPreset(UnitPreset.KipFt);
+            Aci318PmCurveExport curve = ActiveCurve;
+
+            double maxM = Math.Max(1.0, Math.Max(curve.MaxDesignMoment.NewtonMeters, Math.Abs(curve.DemandMagnifiedMoment.NewtonMeters)));
+            if (_showNominal && ShowNominalCurve)
+            {
+                maxM = Math.Max(maxM, curve.MaxNominalMoment.NewtonMeters);
+            }
+            maxM *= 1.10;
+
+            double maxP = Math.Max(curve.MaxDesignAxial.Newtons, curve.DemandAxial.Newtons);
+            double minP = Math.Min(curve.MinDesignAxial.Newtons, curve.DemandAxial.Newtons);
+            if (_showNominal && ShowNominalCurve)
+            {
+                maxP = Math.Max(maxP, curve.PureCompressionPoint.NominalAxial.Newtons);
+                minP = Math.Min(minP, curve.PureTensionPoint.NominalAxial.Newtons);
+            }
+            maxP = Math.Max(maxP * 1.08, 1.0);
+            minP = Math.Min(minP * 1.08, -1.0);
+            double spanP = Math.Max(1.0, maxP - minP);
+
+            double MapX(double mNm) => padL + ((Math.Max(0.0, mNm) / maxM) * plotW);
+            double MapY(double pN) => padT + (((maxP - pN) / spanP) * plotH);
+
+            string designPts = string.Join(" ", curve.Points.Select(pt =>
+                $"{Fmt(MapX(pt.DesignMoment.NewtonMeters))},{Fmt(MapY(pt.DesignAxial.Newtons))}"));
+
+            string designAreaPts = $"{Fmt(MapX(0.0))},{Fmt(MapY(curve.MaxDesignAxial.Newtons))} " +
+                designPts +
+                $" {Fmt(MapX(0.0))},{Fmt(MapY(curve.MinDesignAxial.Newtons))}";
+
+            string nominalPts = _showNominal && ShowNominalCurve
+                ? string.Join(" ", curve.Points.Select(pt =>
+                    $"{Fmt(MapX(pt.NominalMoment.NewtonMeters))},{Fmt(MapY(pt.NominalAxial.Newtons))}"))
+                : string.Empty;
+
+            double yZeroP = MapY(0.0);
+            double xOrigin = MapX(0.0);
+            double yPhiPnMax = MapY(curve.MaxDesignAxial.Newtons);
+
+            double demX = MapX(Math.Abs(curve.DemandMagnifiedMoment.NewtonMeters));
+            double demY = MapY(curve.DemandAxial.Newtons);
+            double unmagX = MapX(Math.Abs(curve.DemandUnmagnifiedMoment.NewtonMeters));
+            bool hasMagnification = Math.Abs(curve.DemandMagnifiedMoment.NewtonMeters) > Math.Abs(curve.DemandUnmagnifiedMoment.NewtonMeters) + 1.0;
+
+            bool demandInside = IsInsideEnvelope(curve, curve.DemandAxial.Newtons, Math.Abs(curve.DemandMagnifiedMoment.NewtonMeters));
+            string demandColor = demandInside ? "var(--ez-success)" : "var(--ez-danger)";
+
+            Aci318PmCurveCoordinate[] milestones =
+            [
+                curve.PureCompressionPoint,
+                curve.BalancedPoint,
+                curve.TensionControlledLimitPoint,
+                curve.PureBendingPoint,
+                curve.PureTensionPoint,
+            ];
+        }
+
+        <svg class="ez-conc-svg" viewBox="0 0 @Fmt(svgW) @Fmt(svgH)" role="img" aria-label="@Title">
+            <!-- Plot background -->
+            <rect x="@Fmt(padL)" y="@Fmt(padT)" width="@Fmt(plotW)" height="@Fmt(plotH)"
+                  fill="var(--ez-bg-primary)" stroke="var(--ez-border)" stroke-width="1" />
+
+            <!-- Horizontal axial gridlines -->
+            @for (int i = 0; i <= 4; i++)
+            {
+                double frac = i / 4.0;
+                double pValN = maxP - (frac * spanP);
+                double gy = padT + (frac * plotH);
+                string pTxt = u.ToDisplay(Force.FromNewtons(pValN)).ToString("F0", CultureInfo.InvariantCulture);
+                <g>
+                    <line x1="@Fmt(padL)" y1="@Fmt(gy)" x2="@Fmt(padL + plotW)" y2="@Fmt(gy)"
+                          stroke="var(--ez-border)" stroke-width="0.7" stroke-dasharray="3,3" />
+                    <text x="@Fmt(padL - 6)" y="@Fmt(gy + 3.5)" text-anchor="end" font-size="9.5"
+                          fill="var(--ez-text-secondary)" font-family="JetBrains Mono, monospace">@pTxt</text>
+                </g>
+            }
+
+            <!-- Vertical moment gridlines -->
+            @for (int j = 0; j <= 4; j++)
+            {
+                double frac = j / 4.0;
+                double mValNm = frac * maxM;
+                double gx = padL + (frac * plotW);
+                string mTxt = u.ToDisplay(Moment.FromNewtonMeters(mValNm)).ToString("F0", CultureInfo.InvariantCulture);
+                <g>
+                    <line x1="@Fmt(gx)" y1="@Fmt(padT)" x2="@Fmt(gx)" y2="@Fmt(padT + plotH)"
+                          stroke="var(--ez-border)" stroke-width="0.7" stroke-dasharray="3,3" />
+                    <text x="@Fmt(gx)" y="@Fmt(padT + plotH + 14)" text-anchor="middle" font-size="9.5"
+                          fill="var(--ez-text-secondary)" font-family="JetBrains Mono, monospace">@mTxt</text>
+                </g>
+            }
+
+            <!-- P = 0 zero-axial axis -->
+            @if (yZeroP >= padT && yZeroP <= padT + plotH)
+            {
+                <line x1="@Fmt(padL)" y1="@Fmt(yZeroP)" x2="@Fmt(padL + plotW)" y2="@Fmt(yZeroP)"
+                      stroke="var(--ez-border-strong)" stroke-width="1.2" />
+            }
+
+            <!-- M = 0 axis -->
+            <line x1="@Fmt(xOrigin)" y1="@Fmt(padT)" x2="@Fmt(xOrigin)" y2="@Fmt(padT + plotH)"
+                  stroke="var(--ez-border-strong)" stroke-width="1.2" />
+
+            <!-- Nominal Pn-Mn envelope (optional dashed reference) -->
+            @if (!string.IsNullOrEmpty(nominalPts))
+            {
+                <polyline points="@nominalPts"
+                          fill="none"
+                          stroke="var(--ez-text-secondary)"
+                          stroke-width="1.3"
+                          stroke-dasharray="5,4"
+                          opacity="0.75" />
+            }
+
+            <!-- Design phi*Pn - phi*Mn envelope fill + stroke -->
+            <polygon points="@designAreaPts" fill="var(--ez-accent-soft)" />
+            <polyline points="@designPts"
+                      fill="none"
+                      stroke="var(--ez-accent)"
+                      stroke-width="2.4"
+                      stroke-linejoin="round" />
+
+            <!-- Maximum axial cap phi*Pn,max -->
+            <line x1="@Fmt(padL)" y1="@Fmt(yPhiPnMax)" x2="@Fmt(MapX(curve.Points.Count > 1 ? curve.Points[1].DesignMoment.NewtonMeters : 0.0))" y2="@Fmt(yPhiPnMax)"
+                  stroke="var(--ez-warning)" stroke-width="1.4" stroke-dasharray="4,2" />
+            <text x="@Fmt(padL + 6)" y="@Fmt(yPhiPnMax - 5)" font-size="9" font-weight="600"
+                  fill="var(--ez-warning)" font-family="JetBrains Mono, monospace">
+                @($"φPn,max = {FmtForce(curve.MaxDesignAxial, u)}")
+            </text>
+
+            <!-- Constant eccentricity ray from origin (0,0) through demand -->
+            @if (yZeroP >= padT && yZeroP <= padT + plotH)
+            {
+                <line x1="@Fmt(xOrigin)" y1="@Fmt(yZeroP)" x2="@Fmt(demX)" y2="@Fmt(demY)"
+                      stroke="@demandColor" stroke-width="1.1" stroke-dasharray="3,2" opacity="0.75" />
+            }
+
+            <!-- Slenderness magnification shift (M2 -> Mc) -->
+            @if (hasMagnification)
+            {
+                <line x1="@Fmt(unmagX)" y1="@Fmt(demY)" x2="@Fmt(demX)" y2="@Fmt(demY)"
+                      stroke="var(--ez-warning)" stroke-width="1.6" stroke-dasharray="2,2" />
+                <circle cx="@Fmt(unmagX)" cy="@Fmt(demY)" r="4.2"
+                        fill="var(--ez-bg-secondary)" stroke="var(--ez-warning)" stroke-width="1.8">
+                    <title>@($"Unmagnified M2 = {FmtMoment(curve.DemandUnmagnifiedMoment, u)}, Pu = {FmtForce(curve.DemandAxial, u)}")</title>
+                </circle>
+            }
+
+            <!-- Interactive milestone markers -->
+            @foreach (Aci318PmCurveCoordinate ms in milestones)
+            {
+                double mx = MapX(ms.DesignMoment.NewtonMeters);
+                double my = MapY(ms.DesignAxial.Newtons);
+                bool isSel = _inspectedPoint is not null && string.Equals(_inspectedPoint.Label, ms.Label, StringComparison.Ordinal);
+                <circle cx="@Fmt(mx)" cy="@Fmt(my)" r="@(isSel ? "5.2" : "3.6")"
+                        fill="var(--ez-bg-secondary)"
+                        stroke="var(--ez-accent-cyan)"
+                        stroke-width="@(isSel ? "2.2" : "1.6")"
+                        style="cursor:pointer;"
+                        @onclick="() => _inspectedPoint = ms"
+                        @onmouseover="() => _inspectedPoint = ms">
+                    <title>@($"{ms.Label}: φPn = {FmtForce(ms.DesignAxial, u)}, φMn = {FmtMoment(ms.DesignMoment, u)}, φ = {ms.Phi.ToString("F3", CultureInfo.InvariantCulture)}")</title>
+                </circle>
+            }
+
+            <!-- Factored design demand marker (Pu, Mc) -->
+            <circle cx="@Fmt(demX)" cy="@Fmt(demY)" r="8.5" fill="@demandColor" opacity="0.18" />
+            <circle cx="@Fmt(demX)" cy="@Fmt(demY)" r="4.8" fill="@demandColor" stroke="#ffffff" stroke-width="1.4">
+                <title>@($"Factored Demand: Pu = {FmtForce(curve.DemandAxial, u)}, Mu = {FmtMoment(curve.DemandMagnifiedMoment, u)}")</title>
+            </circle>
+            <text x="@Fmt(Math.Min(demX + 9, padL + plotW - 95))"
+                  y="@Fmt(Math.Max(padT + 14, demY - 6))"
+                  font-size="9.5" font-weight="700"
+                  fill="@demandColor" font-family="JetBrains Mono, monospace">
+                @($"(Pu={FmtForce(curve.DemandAxial, u)}, Mu={FmtMoment(curve.DemandMagnifiedMoment, u)})")
+            </text>
+
+            <!-- Axis labels -->
+            <text x="@Fmt(padL + (plotW * 0.5))" y="@Fmt(svgH - 6)" text-anchor="middle" font-size="10.5"
+                  font-weight="600" fill="var(--ez-text-primary)">
+                Bending Moment φMn (@u.MomentSymbol)
+            </text>
+            <text x="14" y="@Fmt(padT + (plotH * 0.5))" text-anchor="middle" font-size="10.5"
+                  font-weight="600" fill="var(--ez-text-primary)"
+                  transform="rotate(-90, 14, @Fmt(padT + (plotH * 0.5)))">
+                Axial Force φPn (@u.ForceSymbol)
+            </text>
+        </svg>
+
+        <div class="ez-conc-viz-legend">
+            <span><i class="ez-leg-swatch" style="background:var(--ez-accent);"></i>Design (φPn, φMn)</span>
+            @if (_showNominal && ShowNominalCurve)
+            {
+                <span><i class="ez-leg-dash"></i>Nominal (Pn, Mn)</span>
+            }
+            <span><i class="ez-leg-dot" style="background:@demandColor;"></i>Demand (Pu, Mu)</span>
+            @if (hasMagnification)
+            {
+                <span><i class="ez-leg-dot" style="border:2px solid var(--ez-warning); background:transparent;"></i>Unmagnified M2</span>
+            }
+            <span><i class="ez-leg-dot" style="border:2px solid var(--ez-accent-cyan); background:transparent;"></i>Milestones</span>
+        </div>
+
+        @if (!CompactPrintMode)
+        {
+            Aci318PmCurveCoordinate info = _inspectedPoint ?? curve.BalancedPoint;
+            <div class="ez-conc-viz-readout ez-mono">
+                <span><strong>@info.Label:</strong></span>
+                <span>φPn = @FmtForce(info.DesignAxial, u) @u.ForceSymbol</span>
+                <span>φMn = @FmtMoment(info.DesignMoment, u) @u.MomentSymbol</span>
+                <span>φ = @info.Phi.ToString("F3", CultureInfo.InvariantCulture)</span>
+                <span>εt = @(double.IsFinite(info.NetTensileStrain) ? info.NetTensileStrain.ToString("F4", CultureInfo.InvariantCulture) : "∞")</span>
+                <span>@info.Classification</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool _useYAxis;
+    private bool _showNominal = true;
+    private Aci318PmCurveCoordinate? _inspectedPoint;
+
+    /// <summary>Gets or sets the X-axis bending P-M interaction curve export.</summary>
+    [Parameter] public Aci318PmCurveExport? CurveX { get; set; }
+
+    /// <summary>Gets or sets the optional Y-axis bending P-M interaction curve export.</summary>
+    [Parameter] public Aci318PmCurveExport? CurveY { get; set; }
+
+    /// <summary>Gets or sets the active display unit system (defaults to kip-ft).</summary>
+    [Parameter] public UnitSystem? Units { get; set; }
+
+    /// <summary>Gets or sets the diagram title.</summary>
+    [Parameter] public string Title { get; set; } = "ACI 318-19 Column P-M Interaction Diagram";
+
+    /// <summary>Gets or sets whether the nominal (Pn, Mn) envelope is shown by default.</summary>
+    [Parameter] public bool ShowNominalCurve { get; set; } = true;
+
+    /// <summary>Gets or sets whether interactive controls are hidden for clean print rendering.</summary>
+    [Parameter] public bool CompactPrintMode { get; set; }
+
+    private Aci318PmCurveExport? ActiveCurve =>
+        (_useYAxis && CurveY is not null) ? CurveY : (CurveX ?? CurveY);
+
+    private void SelectAxis(bool useY)
+    {
+        _useYAxis = useY;
+        _inspectedPoint = null;
+    }
+
+    private static bool IsInsideEnvelope(Aci318PmCurveExport curve, double puN, double muNm)
+    {
+        if (puN > curve.MaxDesignAxial.Newtons + 1e-3 || puN < curve.MinDesignAxial.Newtons - 1e-3)
+        {
+            return false;
+        }
+
+        IReadOnlyList<Aci318PmCurveCoordinate> pts = curve.Points;
+        for (int i = 0; i < pts.Count - 1; i++)
+        {
+            double p1 = pts[i].DesignAxial.Newtons;
+            double p2 = pts[i + 1].DesignAxial.Newtons;
+            if ((puN <= p1 + 1e-3 && puN >= p2 - 1e-3) || (puN >= p1 - 1e-3 && puN <= p2 + 1e-3))
+            {
+                double dp = p2 - p1;
+                double t = Math.Abs(dp) > 1e-9 ? Math.Clamp((puN - p1) / dp, 0.0, 1.0) : 0.0;
+                double capM = pts[i].DesignMoment.NewtonMeters + (t * (pts[i + 1].DesignMoment.NewtonMeters - pts[i].DesignMoment.NewtonMeters));
+                if (muNm <= capM + 1e-3)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string Fmt(double v) => v.ToString("F2", CultureInfo.InvariantCulture);
+
+    private static string FmtForce(Force f, UnitSystem u) =>
+        u.ToDisplay(f).ToString("F1", CultureInfo.InvariantCulture);
+
+    private static string FmtMoment(Moment m, UnitSystem u) =>
+        u.ToDisplay(m).ToString("F1", CultureInfo.InvariantCulture);
+}

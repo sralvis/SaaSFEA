@@ -1,0 +1,371 @@
+@using System.Globalization
+@using SaaSFEA.Core.Design.Aci318
+@using SaaSFEA.Core.Units
+
+@if (WidthMeters > 0.0 && DepthMeters > 0.0)
+{
+    <div class="ez-conc-viz-card @(CompactPrintMode ? "print-compact" : "")">
+        <div class="ez-conc-viz-head">
+            <div class="ez-conc-viz-title">
+                <span>@(string.IsNullOrWhiteSpace(SectionLabel) ? "RC Cross-Section Detail" : SectionLabel)</span>
+                @if (!string.IsNullOrWhiteSpace(RebarCallout))
+                {
+                    <span class="ez-badge ez-badge-accent ez-mono">@RebarCallout</span>
+                }
+            </div>
+            @if (!string.IsNullOrWhiteSpace(StirrupCallout))
+            {
+                <span class="ez-badge ez-mono">@StirrupCallout</span>
+            }
+        </div>
+
+        @{
+            UnitSystem u = Units ?? UnitSystem.FromPreset(UnitPreset.KipFt);
+            double bwM = WidthMeters;
+            double hM = DepthMeters;
+            bool isTBeam = FlangeWidthMeters is > 0.0 && FlangeThicknessMeters is > 0.0 && FlangeWidthMeters.Value > bwM + 1e-6;
+            double bfM = isTBeam ? FlangeWidthMeters!.Value : bwM;
+            double hfM = isTBeam ? Math.Min(FlangeThicknessMeters!.Value, hM * 0.9) : 0.0;
+
+            double svgW = 340.0;
+            double svgH = 330.0;
+            double padL = 56.0;
+            double padR = 58.0;
+            double padT = 36.0;
+            double padB = 46.0;
+            double availW = svgW - padL - padR;
+            double availH = svgH - padT - padB;
+
+            double maxGeomW = Math.Max(bwM, bfM);
+            double scale = Math.Min(availW / maxGeomW, availH / hM);
+            double cx = padL + (availW * 0.5);
+            double topY = padT + ((availH - (hM * scale)) * 0.5);
+            double botY = topY + (hM * scale);
+            double webLeftX = cx - (0.5 * bwM * scale);
+            double webRightX = cx + (0.5 * bwM * scale);
+            double webWpx = bwM * scale;
+            double depthPx = hM * scale;
+
+            double flangeLeftX = cx - (0.5 * bfM * scale);
+            double flangeRightX = cx + (0.5 * bfM * scale);
+            double flangeHpx = hfM * scale;
+
+            string concretePolygon = isTBeam
+                ? $"{Fmt(flangeLeftX)},{Fmt(topY)} {Fmt(flangeRightX)},{Fmt(topY)} {Fmt(flangeRightX)},{Fmt(topY + flangeHpx)} {Fmt(webRightX)},{Fmt(topY + flangeHpx)} {Fmt(webRightX)},{Fmt(botY)} {Fmt(webLeftX)},{Fmt(botY)} {Fmt(webLeftX)},{Fmt(topY + flangeHpx)} {Fmt(flangeLeftX)},{Fmt(topY + flangeHpx)}"
+                : $"{Fmt(webLeftX)},{Fmt(topY)} {Fmt(webRightX)},{Fmt(topY)} {Fmt(webRightX)},{Fmt(botY)} {Fmt(webLeftX)},{Fmt(botY)}";
+
+            double coverPx = Math.Clamp(ClearCoverMeters * scale, 4.0, Math.Min(webWpx, depthPx) * 0.25);
+            double dStirrupM = StirrupBar?.Diameter.Meters ?? Length.FromInches(0.375).Meters;
+            double stirrupStroke = Math.Clamp(dStirrupM * scale, 1.8, 4.5);
+            double stirrupX = webLeftX + coverPx + (0.5 * stirrupStroke);
+            double stirrupY = topY + coverPx + (0.5 * stirrupStroke);
+            double stirrupW = Math.Max(4.0, webWpx - (2.0 * coverPx) - stirrupStroke);
+            double stirrupH = Math.Max(4.0, depthPx - (2.0 * coverPx) - stirrupStroke);
+            double hookR = Math.Clamp(stirrupStroke * 2.2, 4.0, 9.0);
+
+            double? aDepthM = StressBlockDepthMeters is > 0.0 ? Math.Min(StressBlockDepthMeters.Value, hM) : null;
+            double? cDepthM = NeutralAxisDepthMeters is > 0.0 ? Math.Min(NeutralAxisDepthMeters.Value, hM * 1.15) : null;
+            double? aY = aDepthM.HasValue ? topY + (aDepthM.Value * scale) : null;
+            double? cY = cDepthM.HasValue ? topY + (cDepthM.Value * scale) : null;
+
+            string clipId = $"ez-sec-clip-{GetHashCode():x8}";
+        }
+
+        <svg class="ez-conc-svg" viewBox="0 0 @Fmt(svgW) @Fmt(svgH)" role="img" aria-label="To-scale reinforced concrete cross-section">
+            <defs>
+                <clipPath id="@clipId">
+                    <polygon points="@concretePolygon" />
+                </clipPath>
+            </defs>
+
+            <!-- Outer concrete cross-section -->
+            <polygon points="@concretePolygon"
+                     fill="var(--ez-bg-elevated)"
+                     stroke="var(--ez-text-primary)"
+                     stroke-width="2"
+                     stroke-linejoin="miter">
+                <title>@($"Concrete Section: b = {FmtLen(bwM, u)}, h = {FmtLen(hM, u)}, Clear Cover = {FmtLen(ClearCoverMeters, u)}")</title>
+            </polygon>
+
+            <!-- Whitney equivalent rectangular stress block (depth a) -->
+            @if (aY.HasValue)
+            {
+                double blockH = Math.Max(0.0, aY.Value - topY);
+                <g clip-path="url(#@clipId)"
+                   style="cursor:pointer;"
+                   @onmouseover='() => _hoverNote = $"Whitney Stress Block: a = {FmtLen(aDepthM!.Value, u)} (0.85 f\u0027c)"'>
+                    <rect x="@Fmt(flangeLeftX)" y="@Fmt(topY)" width="@Fmt(bfM * scale)" height="@Fmt(blockH)"
+                          fill="var(--ez-accent)" opacity="0.22" />
+                    <line x1="@Fmt(flangeLeftX)" y1="@Fmt(aY.Value)" x2="@Fmt(flangeRightX)" y2="@Fmt(aY.Value)"
+                          stroke="var(--ez-accent)" stroke-width="1.3" stroke-dasharray="4,2" />
+                    <title>@($"Whitney Stress Block Depth a = {FmtLen(aDepthM!.Value, u)} (0.85 f'c)")</title>
+                </g>
+                <g>
+                    <text x="@Fmt(webRightX + 6)" y="@Fmt(Math.Max(topY + 10, aY.Value - 2))"
+                          font-size="8.8" font-weight="600" fill="var(--ez-accent)" font-family="JetBrains Mono, monospace">
+                        @($"a={FmtLenShort(aDepthM!.Value, u)}")
+                    </text>
+                </g>
+            }
+
+            <!-- Clear cover boundary (subtle dashed guide) -->
+            <rect x="@Fmt(webLeftX + coverPx)" y="@Fmt(topY + coverPx)"
+                  width="@Fmt(Math.Max(2.0, webWpx - 2.0 * coverPx))"
+                  height="@Fmt(Math.Max(2.0, depthPx - 2.0 * coverPx))"
+                  fill="none" stroke="var(--ez-text-secondary)" stroke-width="0.6" stroke-dasharray="2,3" opacity="0.5" />
+
+            <!-- Closed transverse stirrup / column tie -->
+            <g style="cursor:pointer;"
+               @onmouseover='() => _hoverNote = $"Transverse Stirrup/Tie: {StirrupBar?.Designation ?? "#3"} (Clear cover = {FmtLen(ClearCoverMeters, u)})"'>
+                <rect x="@Fmt(stirrupX)" y="@Fmt(stirrupY)" width="@Fmt(stirrupW)" height="@Fmt(stirrupH)"
+                      rx="@Fmt(hookR)" ry="@Fmt(hookR)"
+                      fill="none" stroke="var(--ez-warning)" stroke-width="@Fmt(stirrupStroke)" />
+                <!-- 135-degree corner seismic hook -->
+                <line x1="@Fmt(stirrupX + hookR)" y1="@Fmt(stirrupY + hookR)"
+                      x2="@Fmt(stirrupX + hookR + 7.5)" y2="@Fmt(stirrupY + hookR + 7.5)"
+                      stroke="var(--ez-warning)" stroke-width="@Fmt(stirrupStroke)" stroke-linecap="round" />
+                <title>@($"Transverse Stirrup / Tie: {StirrupBar?.Designation ?? "#3"}, Clear Cover = {FmtLen(ClearCoverMeters, u)}")</title>
+            </g>
+
+            <!-- Neutral axis c -->
+            @if (cY.HasValue)
+            {
+                <g style="cursor:pointer;"
+                   @onmouseover='() => _hoverNote = $"Neutral Axis Depth: c = {FmtLen(cDepthM!.Value, u)}"'>
+                    <line x1="@Fmt(flangeLeftX - 10)" y1="@Fmt(cY.Value)" x2="@Fmt(flangeRightX + 10)" y2="@Fmt(cY.Value)"
+                          stroke="var(--ez-accent-cyan)" stroke-width="1.6" stroke-dasharray="6,3" />
+                    <text x="@Fmt(flangeRightX + 13)" y="@Fmt(cY.Value + 3)"
+                          font-size="9" font-weight="700" fill="var(--ez-accent-cyan)" font-family="JetBrains Mono, monospace">
+                        @($"N.A. c={FmtLenShort(cDepthM!.Value, u)}")
+                    </text>
+                    <title>@($"Neutral Axis Depth c = {FmtLen(cDepthM!.Value, u)}")</title>
+                </g>
+            }
+
+            <!-- Column 2D perimeter longitudinal bars -->
+            @if (ColumnBars is { Count: > 0 })
+            {
+                double colBarDiamM = ColumnBarDiameterMeters ?? Math.Sqrt((4.0 * ColumnBars[0].BarArea.SquareMeters) / Math.PI);
+                double barR = Math.Clamp(0.5 * colBarDiamM * scale, 2.8, 12.0);
+                @for (int i = 0; i < ColumnBars.Count; i++)
+                {
+                    Aci318BiaxialRebarBar bar = ColumnBars[i];
+                    double bxPx = cx + (bar.X.Meters * scale);
+                    double byPx = topY + ((0.5 * hM - bar.Y.Meters) * scale);
+                    <circle cx="@Fmt(bxPx)" cy="@Fmt(byPx)" r="@Fmt(barR)"
+                            fill="var(--ez-accent)" stroke="var(--ez-bg-primary)" stroke-width="1.1"
+                            style="cursor:pointer;"
+                            @onmouseover='() => _hoverNote = $"Column Bar: X={FmtLen(bar.X.Meters, u)}, Y={FmtLen(bar.Y.Meters, u)}, Ab={bar.BarArea.ToSquareInches():F2} in²"'>
+                        <title>@($"Longitudinal Bar ({bar.BarArea.ToSquareInches():F2} in²): X = {FmtLen(bar.X.Meters, u)}, Y = {FmtLen(bar.Y.Meters, u)}")</title>
+                    </circle>
+                }
+            }
+            else
+            {
+                <!-- Beam tension reinforcement layers (bottom face) -->
+                @if (TensionLayout is not null && TensionLayout.BarsPerLayer.Count > 0)
+                {
+                    double dbM = TensionLayout.BarSize.Diameter.Meters;
+                    double barR = Math.Clamp(0.5 * dbM * scale, 2.8, 12.0);
+                    double innerLeft = stirrupX + (0.5 * stirrupStroke) + barR;
+                    double innerRight = stirrupX + stirrupW - (0.5 * stirrupStroke) - barR;
+                    double baseDistFromBotM = ClearCoverMeters + dStirrupM + (0.5 * dbM);
+                    double layerStepM = dbM + Length.FromInches(1.0).Meters;
+
+                    @for (int layerIdx = 0; layerIdx < TensionLayout.BarsPerLayer.Count; layerIdx++)
+                    {
+                        int count = TensionLayout.BarsPerLayer[layerIdx];
+                        double cyBar = botY - ((baseDistFromBotM + (layerIdx * layerStepM)) * scale);
+                        @for (int b = 0; b < count; b++)
+                        {
+                            double frac = count > 1 ? (double)b / (count - 1) : 0.5;
+                            double cxBar = innerLeft + (frac * Math.Max(0.0, innerRight - innerLeft));
+                            <circle cx="@Fmt(cxBar)" cy="@Fmt(cyBar)" r="@Fmt(barR)"
+                                    fill="var(--ez-accent)" stroke="var(--ez-bg-primary)" stroke-width="1.1"
+                                    style="cursor:pointer;"
+                                    @onmouseover='() => _hoverNote = $"Tension Layer {layerIdx + 1}: {TensionLayout.Callout} (d = {FmtLen(TensionLayout.EffectiveDepth.Meters, u)})"'>
+                                <title>@($"Tension Bar {TensionLayout.BarSize.Designation} (Layer {layerIdx + 1}): As = {TensionLayout.TotalArea.ToSquareInches():F2} in², d = {FmtLen(TensionLayout.EffectiveDepth.Meters, u)}")</title>
+                            </circle>
+                        }
+                    }
+                }
+
+                <!-- Beam compression reinforcement layers (top face) -->
+                @if (CompressionLayout is not null && CompressionLayout.BarsPerLayer.Count > 0)
+                {
+                    double dbM = CompressionLayout.BarSize.Diameter.Meters;
+                    double barR = Math.Clamp(0.5 * dbM * scale, 2.6, 11.0);
+                    double innerLeft = stirrupX + (0.5 * stirrupStroke) + barR;
+                    double innerRight = stirrupX + stirrupW - (0.5 * stirrupStroke) - barR;
+                    double baseDistFromTopM = ClearCoverMeters + dStirrupM + (0.5 * dbM);
+                    double layerStepM = dbM + Length.FromInches(1.0).Meters;
+
+                    @for (int layerIdx = 0; layerIdx < CompressionLayout.BarsPerLayer.Count; layerIdx++)
+                    {
+                        int count = CompressionLayout.BarsPerLayer[layerIdx];
+                        double cyBar = topY + ((baseDistFromTopM + (layerIdx * layerStepM)) * scale);
+                        @for (int b = 0; b < count; b++)
+                        {
+                            double frac = count > 1 ? (double)b / (count - 1) : 0.5;
+                            double cxBar = innerLeft + (frac * Math.Max(0.0, innerRight - innerLeft));
+                            <circle cx="@Fmt(cxBar)" cy="@Fmt(cyBar)" r="@Fmt(barR)"
+                                    fill="var(--ez-success)" stroke="var(--ez-bg-primary)" stroke-width="1.1"
+                                    style="cursor:pointer;"
+                                    @onmouseover='() => _hoverNote = $"Compression Layer {layerIdx + 1}: {CompressionLayout.Callout} (d\u0027 = {FmtLen(CompressionLayout.EffectiveDepth.Meters, u)})"'>
+                                <title>@($"Compression Bar {CompressionLayout.BarSize.Designation}: A's = {CompressionLayout.TotalArea.ToSquareInches():F2} in², d' = {FmtLen(CompressionLayout.EffectiveDepth.Meters, u)}")</title>
+                            </circle>
+                        }
+                    }
+                }
+            }
+
+            <!-- Dimension: overall depth h (left) -->
+            <line x1="@Fmt(flangeLeftX - 20)" y1="@Fmt(topY)" x2="@Fmt(flangeLeftX - 20)" y2="@Fmt(botY)"
+                  stroke="var(--ez-text-secondary)" stroke-width="1" />
+            <line x1="@Fmt(flangeLeftX - 24)" y1="@Fmt(topY)" x2="@Fmt(flangeLeftX - 16)" y2="@Fmt(topY)" stroke="var(--ez-text-secondary)" stroke-width="1" />
+            <line x1="@Fmt(flangeLeftX - 24)" y1="@Fmt(botY)" x2="@Fmt(flangeLeftX - 16)" y2="@Fmt(botY)" stroke="var(--ez-text-secondary)" stroke-width="1" />
+            <text x="@Fmt(flangeLeftX - 24)" y="@Fmt(topY + (depthPx * 0.5))" text-anchor="middle" font-size="9.5" font-weight="600"
+                  fill="var(--ez-text-primary)" font-family="JetBrains Mono, monospace"
+                  transform="rotate(-90, @Fmt(flangeLeftX - 24), @Fmt(topY + (depthPx * 0.5)))">
+                @($"h={FmtLenShort(hM, u)}")
+            </text>
+
+            <!-- Dimension: web width b (bottom) -->
+            <line x1="@Fmt(webLeftX)" y1="@Fmt(botY + 14)" x2="@Fmt(webRightX)" y2="@Fmt(botY + 14)"
+                  stroke="var(--ez-text-secondary)" stroke-width="1" />
+            <line x1="@Fmt(webLeftX)" y1="@Fmt(botY + 10)" x2="@Fmt(webLeftX)" y2="@Fmt(botY + 18)" stroke="var(--ez-text-secondary)" stroke-width="1" />
+            <line x1="@Fmt(webRightX)" y1="@Fmt(botY + 10)" x2="@Fmt(webRightX)" y2="@Fmt(botY + 18)" stroke="var(--ez-text-secondary)" stroke-width="1" />
+            <text x="@Fmt(cx)" y="@Fmt(botY + 28)" text-anchor="middle" font-size="9.5" font-weight="600"
+                  fill="var(--ez-text-primary)" font-family="JetBrains Mono, monospace">
+                @($"b={FmtLenShort(bwM, u)}")
+            </text>
+
+            <!-- Dimension: flange width bf (top for T-beams) -->
+            @if (isTBeam)
+            {
+                <g>
+                    <line x1="@Fmt(flangeLeftX)" y1="@Fmt(topY - 12)" x2="@Fmt(flangeRightX)" y2="@Fmt(topY - 12)"
+                          stroke="var(--ez-text-secondary)" stroke-width="1" />
+                    <text x="@Fmt(cx)" y="@Fmt(topY - 17)" text-anchor="middle" font-size="9" font-weight="600"
+                          fill="var(--ez-text-secondary)" font-family="JetBrains Mono, monospace">
+                        @($"bf={FmtLenShort(bfM, u)}, hf={FmtLenShort(hfM, u)}")
+                    </text>
+                </g>
+            }
+
+            <!-- Dimension: effective depth d (bottom-right for beams) -->
+            @if (TensionLayout is not null)
+            {
+                double dPx = TensionLayout.EffectiveDepth.Meters * scale;
+                double dDimX = webRightX + 20;
+                <g>
+                    <line x1="@Fmt(dDimX)" y1="@Fmt(topY)" x2="@Fmt(dDimX)" y2="@Fmt(topY + dPx)"
+                          stroke="var(--ez-accent)" stroke-width="1" />
+                    <line x1="@Fmt(dDimX - 4)" y1="@Fmt(topY)" x2="@Fmt(dDimX + 4)" y2="@Fmt(topY)" stroke="var(--ez-accent)" stroke-width="1" />
+                    <line x1="@Fmt(dDimX - 4)" y1="@Fmt(topY + dPx)" x2="@Fmt(dDimX + 4)" y2="@Fmt(topY + dPx)" stroke="var(--ez-accent)" stroke-width="1" />
+                    <text x="@Fmt(dDimX + 4)" y="@Fmt(topY + dPx + 11)" font-size="8.8" font-weight="600"
+                          fill="var(--ez-accent)" font-family="JetBrains Mono, monospace">
+                        @($"d={FmtLenShort(TensionLayout.EffectiveDepth.Meters, u)}")
+                    </text>
+                </g>
+            }
+        </svg>
+
+        <div class="ez-conc-viz-legend">
+            <span><i class="ez-leg-dot" style="background:var(--ez-accent);"></i>@(ColumnBars is { Count: > 0 } ? "Longitudinal Bars" : "Tension Steel")</span>
+            @if (CompressionLayout is not null)
+            {
+                <span><i class="ez-leg-dot" style="background:var(--ez-success);"></i>Comp. Steel</span>
+            }
+            <span><i class="ez-leg-swatch" style="background:var(--ez-warning);"></i>Stirrups/Ties</span>
+            @if (aY.HasValue)
+            {
+                <span><i class="ez-leg-swatch" style="background:var(--ez-accent); opacity:0.45;"></i>Whitney a</span>
+            }
+            @if (cY.HasValue)
+            {
+                <span><i class="ez-leg-dash" style="border-color:var(--ez-accent-cyan);"></i>N.A. c</span>
+            }
+        </div>
+
+        @if (!CompactPrintMode)
+        {
+            <div class="ez-conc-viz-readout ez-mono">
+                <span>@(_hoverNote ?? $"Cover = {FmtLen(ClearCoverMeters, u)} | {(StirrupCallout ?? $"Stirrup {StirrupBar?.Designation ?? "#3"}")}")</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private string? _hoverNote;
+
+    /// <summary>Gets or sets the web width (<c>b_w</c> or <c>b_x</c>) in meters.</summary>
+    [Parameter] public double WidthMeters { get; set; }
+
+    /// <summary>Gets or sets the overall section depth (<c>h</c> or <c>h_y</c>) in meters.</summary>
+    [Parameter] public double DepthMeters { get; set; }
+
+    /// <summary>Gets or sets the optional effective flange width (<c>b_f</c>) in meters for T-beams.</summary>
+    [Parameter] public double? FlangeWidthMeters { get; set; }
+
+    /// <summary>Gets or sets the optional flange thickness (<c>h_f</c>) in meters for T-beams.</summary>
+    [Parameter] public double? FlangeThicknessMeters { get; set; }
+
+    /// <summary>Gets or sets the clear concrete cover to outer stirrup/tie in meters.</summary>
+    [Parameter] public double ClearCoverMeters { get; set; } = 0.0381;
+
+    /// <summary>Gets or sets the transverse stirrup or tie bar size.</summary>
+    [Parameter] public Aci318RebarSize? StirrupBar { get; set; }
+
+    /// <summary>Gets or sets the beam tension bar layout.</summary>
+    [Parameter] public Aci318RebarLayout? TensionLayout { get; set; }
+
+    /// <summary>Gets or sets the optional beam compression bar layout.</summary>
+    [Parameter] public Aci318RebarLayout? CompressionLayout { get; set; }
+
+    /// <summary>Gets or sets the 2D column perimeter bar coordinates.</summary>
+    [Parameter] public IReadOnlyList<Aci318BiaxialRebarBar>? ColumnBars { get; set; }
+
+    /// <summary>Gets or sets the column longitudinal bar diameter in meters.</summary>
+    [Parameter] public double? ColumnBarDiameterMeters { get; set; }
+
+    /// <summary>Gets or sets the neutral axis depth (<c>c</c>) in meters from extreme compression face.</summary>
+    [Parameter] public double? NeutralAxisDepthMeters { get; set; }
+
+    /// <summary>Gets or sets the Whitney equivalent stress block depth (<c>a</c>) in meters from extreme compression face.</summary>
+    [Parameter] public double? StressBlockDepthMeters { get; set; }
+
+    /// <summary>Gets or sets the section header label.</summary>
+    [Parameter] public string? SectionLabel { get; set; }
+
+    /// <summary>Gets or sets the primary longitudinal rebar callout badge.</summary>
+    [Parameter] public string? RebarCallout { get; set; }
+
+    /// <summary>Gets or sets the transverse stirrup/tie callout badge.</summary>
+    [Parameter] public string? StirrupCallout { get; set; }
+
+    /// <summary>Gets or sets the active display unit system.</summary>
+    [Parameter] public UnitSystem? Units { get; set; }
+
+    /// <summary>Gets or sets whether interactive footer notes are hidden for clean print rendering.</summary>
+    [Parameter] public bool CompactPrintMode { get; set; }
+
+    private static string Fmt(double v) => v.ToString("F2", CultureInfo.InvariantCulture);
+
+    private static string FmtLen(double meters, UnitSystem u)
+    {
+        bool isMetric = u.Preset is UnitPreset.KnM or UnitPreset.NMm;
+        return isMetric
+            ? $"{(meters * 1000.0).ToString("F0", CultureInfo.InvariantCulture)} mm"
+            : $"{Length.FromMeters(meters).ToInches().ToString("F2", CultureInfo.InvariantCulture)} in";
+    }
+
+    private static string FmtLenShort(double meters, UnitSystem u)
+    {
+        bool isMetric = u.Preset is UnitPreset.KnM or UnitPreset.NMm;
+        return isMetric
+            ? $"{(meters * 1000.0).ToString("F0", CultureInfo.InvariantCulture)}mm"
+            : $"{Length.FromMeters(meters).ToInches().ToString("F1", CultureInfo.InvariantCulture)}\"";
+    }
+}
