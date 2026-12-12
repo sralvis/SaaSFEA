@@ -40,3 +40,19 @@
 - [x] Add 3D DCR/Unity Check coloring, governing load case tables, and printable/PDF calc reports with blank Author/Checker blocks.
 - [x] Extract standalone `/tools/` mini-calculators (2D Beam, Section Lookup, 2D Truss) for `theEngineeringZone`.
 - [x] Add GitHub Actions CI/CD workflow (`.github/workflows/ci-cd.yml`) for self-hosted build/test, Docker Hub push, `deploy`/`deploy-beta` branch generation, `rp5`/`theengineeringzone.com/beta/fea/` sync per `alvis-stack`, and failure rollback reporting.
+
+## Priority 7: Bug Fixes, Unified Theme, Production Deploy & Advanced ACI 318-19 Concrete (Overnight Queue)
+
+### Master Branch (Bug Fix, Theme Unification & Production Deploy)
+- [ ] **[BUG-001]** Fix sidebar navigation (`WorkflowRail.razor`) not immediately updating `SpreadsheetDockPanel.razor` and zero-parameter spreadsheets (`State.StateChanged` subscription + `IDisposable` + dock auto-expand + regression tests). *(Task 1)*
+- [ ] Apply unified color scheme, fonts (`Inter`, `Plus Jakarta Sans`, `JetBrains Mono`), `#0b0f19` deep navy / `#3b82f6` blue / `#06b6d4` cyan + `TheAlvisZone` brand gradient, `.grid-pattern`/`.glow-overlay`, shared `tez_theme` Dark/Light toggle, `[BETA]` badge, and reactive Three.js viewport theme observer from `TheAlvisZone`, `theEngineeringZone`, and `SaaSBridge`. *(Task 2)*
+- [ ] Publish `master` to `rp5` and `vps` via `alvis-stack-deploy` (`deploy` branch, `alvis-stack` compose/Caddyfile/scripts, `./update-stack.sh`, `docker restart caddy`, HTTP 200 verification). *(Task 3)*
+
+### Beta Branch (Phase 7: Advanced ACI 318-19 Reinforced Concrete Design & Detailing)
+- [ ] Implement ACI 318-19 Auto-Rebar Sizing (`Aci318RebarCatalog`, `Aci318BeamDesignSizer`: ASTM `#3`–`#18`, $A_{s,\text{req}}$, §9.6.1.2 $A_{s,\min}$, §24.3.2 crack control, §25.2.1 clear spacing) + ACI SP-17 benchmarks. *(Task 4)*
+- [ ] Implement ACI 318-19 Biaxial Column $P-M_x-M_y$ (Bresler Load Contour / Reciprocal Load), §6.6.4 slenderness magnification ($\delta_{ns}, P_c, M_{2,\min}$), and $(\phi P_n, \phi M_n)$ curve export + ACI SP-17 benchmarks. *(Task 5)*
+- [ ] Implement ACI 318-19 Beam Torsion + Shear Interaction (§22.7: $T_{th}, T_{cr}, A_t/s, A_\ell$) and Serviceability Cracked Deflection (§24.2: $M_{cr}$, Bischoff $I_e$, $\lambda_\Delta$) + benchmarks. *(Task 6)*
+- [ ] Implement ACI 318-19 Two-Way Slab Wood-Armer Flexure ($M_x^*, M_y^*$) and §22.6 Punching Shear ($b_0, v_c, \gamma_v$) integrated with Plate/Shell FEA results + benchmarks. *(Task 7)*
+- [ ] Build Step 10 Concrete UI: interactive SVG Column P-M Interaction Diagram (`ConcretePmDiagram.razor`), SVG RC Section Detailer (`ConcreteSectionSvg.razor`), per-member rebar overrides, and print report extensions with blank `Checked By: _______________` blocks. *(Task 8)*
+- [ ] Living docs audit, zero-PII verification, and 100% green build & benchmark gate on `beta`. *(Task 9)*
+- [ ] Publish verified `beta` branch to `/beta/fea/` on `rp5` and `vps` (`deploy-beta` branch via `alvis-stack-deploy`). *(Task 10)*

@@ -44,6 +44,12 @@
 - Add interactive DCR / Unity Check 3D viewport coloring, governing load case tables, and printable/PDF calculation reports (with blank `Author / Checked By: _______________` blocks).
 - Extract standalone `/tools/` widgets (2D Beam Calculator, Section Property Lookup, 2D Truss Solver) for `theEngineeringZone`.
 
+## Phase 7: Unified Ecosystem Theme, Production Deploy & Advanced ACI 318-19 Concrete (`beta`)
+- Resolve `[BUG-001]` sidebar navigation reactivity across `SpreadsheetDockPanel` and zero-parameter spreadsheets (`master`).
+- Unify theme palette, typography (`Inter`, `Plus Jakarta Sans`, `JetBrains Mono`), ambient grid/glow, shared `tez_theme` Dark/Light toggle, and reactive Three.js viewport colors with `TheAlvisZone`, `theEngineeringZone`, and `SaaSBridge` (`master`).
+- Publish production `/fea/` to `rp5` and `vps` via `alvis-stack` (`master` -> `deploy`).
+- Expand ACI 318-19 Concrete Design (`beta` -> `deploy-beta`): Auto-rebar sizing & code limits (§9.6.1.2, §24.3.2), Biaxial column $P-M_x-M_y$ + slenderness magnification (§6.6.4), Torsion + shear interaction (§22.7), Cracked deflection $I_e$/$\lambda_\Delta$ (§24.2), Two-way slab Wood-Armer flexure & punching shear (§22.6), and interactive SVG P-M & RC Section Detailer UI.
+
 ---
 
 ## Authoritative Benchmark & Verification PDF Catalog
