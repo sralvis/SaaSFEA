@@ -49,7 +49,7 @@
 - [x] Publish `master` to `rp5` and `vps` via `alvis-stack-deploy` (`deploy` branch, `alvis-stack` compose/Caddyfile/scripts, `./update-stack.sh`, `docker restart caddy`, HTTP 200 verification). *(Task 3)*
 
 ### Beta Branch (Phase 7: Advanced ACI 318-19 Reinforced Concrete Design & Detailing)
-- [ ] Implement ACI 318-19 Auto-Rebar Sizing (`Aci318RebarCatalog`, `Aci318BeamDesignSizer`: ASTM `#3`–`#18`, $A_{s,\text{req}}$, §9.6.1.2 $A_{s,\min}$, §24.3.2 crack control, §25.2.1 clear spacing) + ACI SP-17 benchmarks. *(Task 4)*
+- [x] Implement ACI 318-19 Auto-Rebar Sizing (`Aci318RebarCatalog`, `Aci318BeamDesignSizer`: ASTM `#3`–`#18`, $A_{s,\text{req}}$, §9.6.1.2 $A_{s,\min}$, §24.3.2 crack control, §25.2.1 clear spacing) + ACI SP-17 benchmarks. *(Task 4)*
 - [ ] Implement ACI 318-19 Biaxial Column $P-M_x-M_y$ (Bresler Load Contour / Reciprocal Load), §6.6.4 slenderness magnification ($\delta_{ns}, P_c, M_{2,\min}$), and $(\phi P_n, \phi M_n)$ curve export + ACI SP-17 benchmarks. *(Task 5)*
 - [ ] Implement ACI 318-19 Beam Torsion + Shear Interaction (§22.7: $T_{th}, T_{cr}, A_t/s, A_\ell$) and Serviceability Cracked Deflection (§24.2: $M_{cr}$, Bischoff $I_e$, $\lambda_\Delta$) + benchmarks. *(Task 6)*
 - [ ] Implement ACI 318-19 Two-Way Slab Wood-Armer Flexure ($M_x^*, M_y^*$) and §22.6 Punching Shear ($b_0, v_c, \gamma_v$) integrated with Plate/Shell FEA results + benchmarks. *(Task 7)*
