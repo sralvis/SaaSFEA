@@ -266,4 +266,270 @@ public sealed class Aci318Phase7Tests
             Length.FromInches(1.5));
         BenchmarkAssert.WithinPercent(2.0, sClearMin.ToInches(), 0.05, label: "ACI2521.sClearMinAgg");
     }
+
+    [Fact]
+    public void AciSp17_BiaxialColumn_BreslerLoadContourAndReciprocalLoad_MatchClosedFormWithin05Percent()
+    {
+        // ACI SP-17 / PCA Notes rectangular tied column:
+        // b_x = 16 in, h_y = 20 in (Ag = 320 in^2), f'c = 4000 psi, fy = 60 ksi, 8-#9 perimeter bars (Ast = 8.00 in^2, d' = 2.5 in)
+        // Hand calculations:
+        //   P0 = 0.85 * 4 * (320 - 8) + 60 * 8 = 1540.80 kips
+        //   phi*Pn,max = 0.65 * 0.80 * 1540.80 = 801.216 kips
+        //   phi*Pnt = -0.90 * 60 * 8.00 = -432.00 kips
+        //   X-axis Balanced Point (d_t = 17.5 in):
+        //     c_b = (0.003 / (0.003 + 60/29000)) * 17.5 = 10.35714 in
+        //     P_nb = 474.714 kips, M_nb = 442.047 kip-ft -> phi*P_nb = 308.564 kips, phi*M_nb = 287.330 kip-ft
+        // Demands: Pu = 450 kips, Mux = 150 kip-ft (ey = 4.000 in), Muy = 100 kip-ft (ex = 2.667 in), alpha = 1.5
+        Aci318BiaxialColumnParameters parameters = Aci318BiaxialColumnParameters.CreateSymmetricRectangular(
+            widthX: Length.FromInches(16.0),
+            depthY: Length.FromInches(20.0),
+            coverToBarCentroid: Length.FromInches(2.5),
+            barsAlongX: 3,
+            barsAlongY: 3,
+            barSize: Aci318RebarCatalog.No9,
+            confinement: Aci318ConfinementType.Tied,
+            steelYieldStrength: Stress.FromKsi(60.0),
+            breslerAlpha: 1.5);
+
+        Assert.Equal(8, parameters.Bars.Count);
+
+        var demands = new Aci318BiaxialColumnDemands
+        {
+            FactoredAxialForce = Force.FromKips(450.0),
+            FactoredMomentX = Moment.FromKipFeet(150.0),
+            FactoredMomentY = Moment.FromKipFeet(100.0),
+            LoadCombinationId = "1.2D+1.6L",
+        };
+
+        Aci318BiaxialColumnResult result = Aci318BiaxialColumn.Evaluate(Concrete4000Psi(), parameters, demands);
+
+        // Verify gross section, P0, phi*Pn,max, phi*Pnt, and balanced point
+        BenchmarkAssert.WithinPercent(320.0, result.GrossArea.ToSquareInches(), 0.05, label: "SP17.Biax.Ag");
+        BenchmarkAssert.WithinPercent(8.0, result.TotalSteelArea.ToSquareInches(), 0.05, label: "SP17.Biax.Ast");
+        BenchmarkAssert.WithinPercent(0.025, result.ReinforcementRatioRhoG, 0.05, label: "SP17.Biax.RhoG");
+        BenchmarkAssert.WithinPercent(1540.80, result.PureCompressionNominalP0.ToKips(), TolerancePercent, label: "SP17.Biax.P0");
+        BenchmarkAssert.WithinPercent(801.216, result.MaxDesignAxialStrength.ToKips(), TolerancePercent, label: "SP17.Biax.PhiPnMax");
+        BenchmarkAssert.WithinPercent(-432.0, result.PureTensionDesignStrength.ToKips(), TolerancePercent, label: "SP17.Biax.PhiPnt");
+
+        BenchmarkAssert.WithinPercent(474.714, result.CurveX.BalancedPoint.NominalAxialKips, TolerancePercent, label: "SP17.Biax.PnbX");
+        BenchmarkAssert.WithinPercent(442.047, result.CurveX.BalancedPoint.NominalMomentKipFt, TolerancePercent, label: "SP17.Biax.MnbX");
+        BenchmarkAssert.WithinPercent(308.564, result.CurveX.BalancedPoint.DesignAxialKips, TolerancePercent, label: "SP17.Biax.PhiPnbX");
+        BenchmarkAssert.WithinPercent(287.330, result.CurveX.BalancedPoint.DesignMomentKipFt, TolerancePercent, label: "SP17.Biax.PhiMnbX");
+
+        // Verify Bresler Load Contour equation identity: (Mux/phi*Mnx)^1.5 + (Muy/phi*Mny)^1.5
+        double phiMnxKipFt = result.LoadContour.UniaxialDesignMomentX.ToKipFeet();
+        double phiMnyKipFt = result.LoadContour.UniaxialDesignMomentY.ToKipFeet();
+        Assert.True(phiMnxKipFt > 200.0 && phiMnxKipFt < 300.0);
+        Assert.True(phiMnyKipFt > 150.0 && phiMnyKipFt < phiMnxKipFt); // h_y = 20 in > b_x = 16 in
+
+        double expectedContourSum = Math.Pow(150.0 / phiMnxKipFt, 1.5) + Math.Pow(100.0 / phiMnyKipFt, 1.5);
+        double expectedContourDcr = Math.Pow(expectedContourSum, 1.0 / 1.5);
+        BenchmarkAssert.WithinPercent(expectedContourSum, result.LoadContour.InteractionSum, 0.05, label: "SP17.Biax.ContourSum");
+        BenchmarkAssert.WithinPercent(expectedContourDcr, result.LoadContour.DemandCapacityRatio, 0.05, label: "SP17.Biax.ContourDcr");
+        Assert.True(result.LoadContour.IsPassing);
+
+        // Verify Bresler Reciprocal Load equation identity: 1/P_ni = 1/P_nx + 1/P_ny - 1/P_0
+        Assert.True(result.ReciprocalLoad.IsApplicable);
+        BenchmarkAssert.WithinPercent(4.000, result.ReciprocalLoad.EccentricityY.ToInches(), 0.05, label: "SP17.Biax.ey");
+        BenchmarkAssert.WithinPercent(2.6667, result.ReciprocalLoad.EccentricityX.ToInches(), 0.05, label: "SP17.Biax.ex");
+
+        double p0Kips = result.ReciprocalLoad.PureCompressionNominalP0.ToKips();
+        double pnxKips = result.ReciprocalLoad.UniaxialNominalAxialX.ToKips();
+        double pnyKips = result.ReciprocalLoad.UniaxialNominalAxialY.ToKips();
+        double expectedPniKips = 1.0 / ((1.0 / pnxKips) + (1.0 / pnyKips) - (1.0 / p0Kips));
+        BenchmarkAssert.WithinPercent(expectedPniKips, result.ReciprocalLoad.BiaxialNominalAxialPni.ToKips(), 0.05, label: "SP17.Biax.Pni");
+        BenchmarkAssert.WithinPercent(0.65, result.ReciprocalLoad.EffectivePhi, 0.05, label: "SP17.Biax.PhiRecip");
+        BenchmarkAssert.WithinPercent(0.65 * expectedPniKips, result.ReciprocalLoad.BiaxialDesignAxialPhiPni.ToKips(), 0.05, label: "SP17.Biax.PhiPni");
+        BenchmarkAssert.WithinPercent(450.0 / (0.65 * expectedPniKips), result.ReciprocalLoad.DemandCapacityRatio, 0.05, label: "SP17.Biax.RecipDcr");
+        Assert.True(result.ReciprocalLoad.IsPassing);
+        Assert.True(result.IsPassing);
+
+        // Verify structured CalculationTrace citations
+        string traceText = result.Trace.FormatPlainText();
+        Assert.Contains("22.4.2.1", traceText, StringComparison.Ordinal);
+        Assert.Contains("R10.4.2", traceText, StringComparison.Ordinal);
+        Assert.Contains("Bresler Load Contour", traceText, StringComparison.Ordinal);
+        Assert.Contains("Bresler Reciprocal Load", traceText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PcaNotes_SlenderNonswayColumn_Aci318Section664_MatchesClosedFormWithin05Percent()
+    {
+        // PCA Notes / ACI SP-17 Slender Nonsway Tied Column (ACI 318-19 Section 6.6.4):
+        // 16 in x 16 in, f'c = 4000 psi (Ec = 3605.00 ksi), fy = 60 ksi, 8-#9 perimeter bars (d' = 2.5 in)
+        //   Ig = 16^4 / 12 = 5461.333 in^4; Ise = 6 * 1.00 * 5.5^2 = 181.500 in^4
+        //   lu = 18 ft = 216 in, k = 1.0, r = 0.30 * 16 = 4.80 in -> k*lu/r = 45.00
+        //   Pu = 400 kips, beta_dns = 0.60, M1x = 60 kip-ft, M2x = 120 kip-ft (Single Curvature -> M1/M2 = -0.50)
+        //   Slenderness limit = min(34 + 12*(-0.50), 40) = 28.00 -> Slender!
+        //   Cm = 0.6 - 0.4*(-0.50) = 0.8000
+        //   Eq. 6.6.4.4.4(b): (EI)_eff = (0.2*3604.9965*5461.333 + 29000*181.5) / 1.60 = 5,750,698.5 kip-in^2
+        //   Pc = pi^2 * 5,750,698.5 / 216^2 = 1216.50 kips
+        //   M2,min = 400 * (0.6 + 0.03*16) / 12 = 36.00 kip-ft (< 120 kip-ft)
+        //   delta_ns = 0.80 / (1 - 400 / (0.75 * 1216.50)) = 1.42454
+        //   Mc = 1.42454 * 120 = 170.945 kip-ft
+        Aci318BiaxialColumnParameters parametersB = Aci318BiaxialColumnParameters.CreateSymmetricRectangular(
+            widthX: Length.FromInches(16.0),
+            depthY: Length.FromInches(16.0),
+            coverToBarCentroid: Length.FromInches(2.5),
+            barsAlongX: 3,
+            barsAlongY: 3,
+            barSize: Aci318RebarCatalog.No9,
+            stiffnessMethod: Aci318EffectiveStiffnessMethod.ConcreteAndSteel);
+
+        var demands = new Aci318BiaxialColumnDemands
+        {
+            FactoredAxialForce = Force.FromKips(400.0),
+            SlendernessX = new Aci318SlendernessAxisInput
+            {
+                UnsupportedLength = Length.FromFeet(18.0),
+                EffectiveLengthFactor = 1.0,
+                SmallerEndMomentM1 = Moment.FromKipFeet(60.0),
+                LargerEndMomentM2 = Moment.FromKipFeet(120.0),
+                Curvature = Aci318CurvatureMode.SingleCurvature,
+                SustainedLoadRatioBetaDns = 0.60,
+            },
+            SlendernessY = new Aci318SlendernessAxisInput
+            {
+                UnsupportedLength = Length.FromFeet(18.0),
+                EffectiveLengthFactor = 1.0,
+                SmallerEndMomentM1 = Moment.FromKipFeet(10.0),
+                LargerEndMomentM2 = Moment.FromKipFeet(20.0),
+                Curvature = Aci318CurvatureMode.SingleCurvature,
+                SustainedLoadRatioBetaDns = 0.60,
+            },
+        };
+
+        Aci318BiaxialColumnResult resultB = Aci318BiaxialColumn.Evaluate(Concrete4000Psi(), parametersB, demands);
+
+        // X-axis checks (M2 governs over M2,min)
+        Aci318SlendernessAxisResult sx = resultB.SlendernessX;
+        Assert.True(sx.IsSlender);
+        Assert.True(sx.IsStable);
+        BenchmarkAssert.WithinPercent(45.00, sx.SlendernessRatio, TolerancePercent, label: "PCA.SlenderX.klr");
+        BenchmarkAssert.WithinPercent(28.00, sx.SlendernessLimit, TolerancePercent, label: "PCA.SlenderX.Limit");
+        BenchmarkAssert.WithinPercent(0.8000, sx.CmFactor, TolerancePercent, label: "PCA.SlenderX.Cm");
+        BenchmarkAssert.WithinPercent(1216.50, sx.CriticalBucklingLoadPc.ToKips(), TolerancePercent, label: "PCA.SlenderX.Pc");
+        BenchmarkAssert.WithinPercent(36.00, sx.MinimumEccentricityMomentM2Min.ToKipFeet(), TolerancePercent, label: "PCA.SlenderX.M2min");
+        BenchmarkAssert.WithinPercent(1.42454, sx.MomentMagnifierDeltaNs, TolerancePercent, label: "PCA.SlenderX.DeltaNs");
+        BenchmarkAssert.WithinPercent(170.945, sx.MagnifiedMomentMc.ToKipFeet(), TolerancePercent, label: "PCA.SlenderX.Mc");
+
+        // Y-axis checks (M2,min = 36.00 kip-ft > M2 = 20.0 kip-ft -> Cm = 1.0, delta_ns = 1.78068, Mc = 64.104 kip-ft)
+        Aci318SlendernessAxisResult sy = resultB.SlendernessY;
+        Assert.True(sy.IsSlender);
+        Assert.True(sy.IsStable);
+        BenchmarkAssert.WithinPercent(1.0000, sy.CmFactor, TolerancePercent, label: "PCA.SlenderY.CmMinEcc");
+        BenchmarkAssert.WithinPercent(36.00, sy.GoverningBaseMoment.ToKipFeet(), TolerancePercent, label: "PCA.SlenderY.BaseM");
+        BenchmarkAssert.WithinPercent(1.78068, sy.MomentMagnifierDeltaNs, TolerancePercent, label: "PCA.SlenderY.DeltaNs");
+        BenchmarkAssert.WithinPercent(64.104, sy.MagnifiedMomentMc.ToKipFeet(), TolerancePercent, label: "PCA.SlenderY.Mc");
+
+        // Verify Eq. 6.6.4.4.4(a) SimplifiedConcrete: Pc = 1041.20 kips, delta_ns = 1.63981, Mc = 196.78 kip-ft
+        Aci318BiaxialColumnParameters parametersA = parametersB with
+        {
+            EffectiveStiffnessMethod = Aci318EffectiveStiffnessMethod.SimplifiedConcrete,
+        };
+
+        Aci318BiaxialColumnResult resultA = Aci318BiaxialColumn.Evaluate(Concrete4000Psi(), parametersA, demands);
+        BenchmarkAssert.WithinPercent(1041.20, resultA.SlendernessX.CriticalBucklingLoadPc.ToKips(), TolerancePercent, label: "PCA.SlenderEqA.Pc");
+        BenchmarkAssert.WithinPercent(1.63981, resultA.SlendernessX.MomentMagnifierDeltaNs, TolerancePercent, label: "PCA.SlenderEqA.DeltaNs");
+        BenchmarkAssert.WithinPercent(196.78, resultA.SlendernessX.MagnifiedMomentMc.ToKipFeet(), TolerancePercent, label: "PCA.SlenderEqA.Mc");
+
+        // Verify double curvature reduces Cm to 0.6 - 0.4*(0.75) = 0.30 and clamps delta_ns >= 1.0
+        var doubleCurvatureDemands = new Aci318BiaxialColumnDemands
+        {
+            FactoredAxialForce = Force.FromKips(400.0),
+            SlendernessX = new Aci318SlendernessAxisInput
+            {
+                UnsupportedLength = Length.FromFeet(18.0),
+                EffectiveLengthFactor = 1.0,
+                SmallerEndMomentM1 = Moment.FromKipFeet(90.0),
+                LargerEndMomentM2 = Moment.FromKipFeet(120.0),
+                Curvature = Aci318CurvatureMode.DoubleCurvature,
+                SustainedLoadRatioBetaDns = 0.60,
+            },
+        };
+
+        Aci318BiaxialColumnResult doubleCurvResult = Aci318BiaxialColumn.Evaluate(Concrete4000Psi(), parametersB, doubleCurvatureDemands);
+        BenchmarkAssert.WithinPercent(40.00, doubleCurvResult.SlendernessX.SlendernessLimit, TolerancePercent, label: "PCA.DoubleCurv.Limit");
+        BenchmarkAssert.WithinPercent(0.3000, doubleCurvResult.SlendernessX.CmFactor, TolerancePercent, label: "PCA.DoubleCurv.Cm");
+        BenchmarkAssert.WithinPercent(1.0000, doubleCurvResult.SlendernessX.MomentMagnifierDeltaNs, TolerancePercent, label: "PCA.DoubleCurv.DeltaNs");
+
+        // Verify buckling instability when Pu >= 0.75 * Pc
+        var unstableDemands = demands with { FactoredAxialForce = Force.FromKips(950.0) };
+        Aci318BiaxialColumnResult unstableResult = Aci318BiaxialColumn.Evaluate(Concrete4000Psi(), parametersB, unstableDemands);
+        Assert.False(unstableResult.SlendernessX.IsStable);
+        Assert.False(unstableResult.IsPassing);
+        Assert.True(double.IsPositiveInfinity(unstableResult.GoverningDcr));
+
+        string traceText = resultB.Trace.FormatPlainText();
+        Assert.Contains("6.2.5(b)", traceText, StringComparison.Ordinal);
+        Assert.Contains("6.6.4.4", traceText, StringComparison.Ordinal);
+        Assert.Contains("6.6.4.5", traceText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Aci318BiaxialColumn_InteractionCurveExportSvgProjectionAndTensionCheck_AreConsistent()
+    {
+        Aci318BiaxialColumnParameters parameters = Aci318BiaxialColumnParameters.CreateSymmetricRectangular(
+            widthX: Length.FromInches(16.0),
+            depthY: Length.FromInches(20.0),
+            coverToBarCentroid: Length.FromInches(2.5),
+            barsAlongX: 3,
+            barsAlongY: 3,
+            barSize: Aci318RebarCatalog.No9);
+
+        // Tension axial load: Reciprocal Load not applicable, Load Contour governs
+        var tensionDemands = new Aci318BiaxialColumnDemands
+        {
+            FactoredAxialForce = Force.FromKips(-100.0),
+            FactoredMomentX = Moment.FromKipFeet(80.0),
+            FactoredMomentY = Moment.FromKipFeet(50.0),
+        };
+
+        Aci318BiaxialColumnResult result = Aci318BiaxialColumn.Evaluate(Concrete4000Psi(), parameters, tensionDemands);
+
+        Assert.False(result.ReciprocalLoad.IsApplicable);
+        Assert.True(result.LoadContour.IsPassing);
+        Assert.True(result.IsPassing);
+        BenchmarkAssert.WithinPercent(result.LoadContour.DemandCapacityRatio, result.GoverningDcr, 0.05, label: "Biax.Tension.Dcr");
+
+        // Verify full (phi*Pn, phi*Mn) curve export structure
+        Aci318PmCurveExport curveX = result.CurveX;
+        Assert.True(curveX.Points.Count >= 30);
+        Assert.Equal("Pure Compression", curveX.Points[0].Label);
+        Assert.Equal("Pure Tension", curveX.Points[^1].Label);
+        Assert.Contains(curveX.Points, p => p.Label == "Balanced");
+        Assert.Contains(curveX.Points, p => p.Label == "Tension-Controlled Limit");
+        Assert.Contains(curveX.Points, p => p.Label == "Pure Bending");
+        Assert.Contains(curveX.Points, p => p.Label == "Max Axial Cap");
+
+        // Verify SVG viewport projection bounds and orientation
+        const double svgW = 400.0;
+        const double svgH = 500.0;
+        const double pad = 20.0;
+        IReadOnlyList<Aci318SvgPoint> svgPoints = curveX.ProjectToSvg(svgW, svgH, pad, useDesignCurve: true);
+        Assert.Equal(curveX.Points.Count, svgPoints.Count);
+
+        foreach (Aci318SvgPoint pt in svgPoints)
+        {
+            Assert.True(double.IsFinite(pt.X) && pt.X >= pad - 1e-6 && pt.X <= svgW - pad + 1e-6);
+            Assert.True(double.IsFinite(pt.Y) && pt.Y >= pad - 1e-6 && pt.Y <= svgH - pad + 1e-6);
+        }
+
+        // Pure Compression is at top-left (X = pad, Y = pad); Pure Tension is at bottom-left (X = pad, Y = svgH - pad)
+        Assert.InRange(svgPoints[0].X, pad - 1e-6, pad + 1e-6);
+        Assert.InRange(svgPoints[0].Y, pad - 1e-6, pad + 1e-6);
+        Assert.InRange(svgPoints[^1].X, pad - 1e-6, pad + 1e-6);
+        Assert.InRange(svgPoints[^1].Y, svgH - pad - 1e-6, svgH - pad + 1e-6);
+
+        // Demand point projects cleanly inside viewport
+        Aci318SvgPoint demandSvg = curveX.ProjectPointToSvg(
+            curveX.DemandAxial,
+            curveX.DemandMagnifiedMoment,
+            svgW,
+            svgH,
+            pad,
+            useDesignCurve: true);
+        Assert.True(demandSvg.X > pad && demandSvg.X < svgW - pad);
+        Assert.True(demandSvg.Y > pad && demandSvg.Y < svgH - pad);
+    }
 }
