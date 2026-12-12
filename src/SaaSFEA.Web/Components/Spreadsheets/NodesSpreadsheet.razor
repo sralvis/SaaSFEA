@@ -1,3 +1,4 @@
+@implements IDisposable
 @inject ModelStateService State
 
 <SpreadsheetGrid TRow="StructuralNode"
@@ -112,4 +113,12 @@
 
         return Task.FromResult(result);
     }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => State.StateChanged -= OnStateChanged;
 }

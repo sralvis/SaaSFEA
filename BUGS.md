@@ -1,9 +1,9 @@
 # BUGS & FEATURE REGISTRY: SaaSFEA
 
 ## Active Bug & Feature Registry
-- **[BUG-001]** Clicking on sidebar navigation (`WorkflowRail.razor`) does not immediately update the expanded details panel (`SpreadsheetDockPanel.razor`) — *Root Cause:* `SpreadsheetDockPanel` has zero `[Parameter]`s and does not subscribe to `ModelStateService.StateChanged`, so Blazor skips re-rendering it on `Home.razor` updates (zero-parameter child spreadsheets also miss external state updates). Scheduled in `TODO.md` Priority 7 & `run_overnight_tasks.txt` Task 1 (`master` branch).
-
+*(No active bugs.)*
 
 ---
 
 ## Resolved Bugs Archive
+- **[BUG-001]** Clicking on sidebar navigation (`WorkflowRail.razor`) does not immediately update the expanded details panel (`SpreadsheetDockPanel.razor`) — *Resolution:* Implemented `IDisposable` and subscribed to `ModelStateService.StateChanged` (via `InvokeAsync(StateHasChanged)`) in `SpreadsheetDockPanel.razor`, `WorkflowRail.razor`, `TopToolbar.razor`, `StatusBar.razor`, and all 14 zero-parameter spreadsheet/panel components; updated `ModelStateService.SetActiveStep` so clicking any step (including the currently active step) expands a collapsed dock panel immediately; added unit and regression tests in `ModelStateServiceTests.cs`.

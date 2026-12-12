@@ -385,13 +385,14 @@ public sealed class ModelStateService
     /// <summary>Navigates to one of the 10 workflow steps in the left rail.</summary>
     public void SetActiveStep(WorkflowStepId step)
     {
-        if (ActiveStep == step)
+        bool wasCollapsed = DockMode == PanelDockMode.Collapsed;
+        if (ActiveStep == step && !wasCollapsed)
         {
             return;
         }
 
         ActiveStep = step;
-        if (DockMode == PanelDockMode.Collapsed)
+        if (wasCollapsed)
         {
             DockMode = PanelDockMode.Bottom;
         }

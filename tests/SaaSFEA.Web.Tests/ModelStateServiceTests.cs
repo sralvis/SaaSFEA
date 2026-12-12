@@ -1,6 +1,8 @@
 using SaaSFEA.Core.Model;
 using SaaSFEA.Core.Solvers;
 using SaaSFEA.Core.Units;
+using SaaSFEA.Web.Components.Shell;
+using SaaSFEA.Web.Components.Spreadsheets;
 using SaaSFEA.Web.Components.Viewport;
 using SaaSFEA.Web.Services;
 
@@ -185,5 +187,67 @@ public sealed class ModelStateServiceTests
 
         state.SetGridSpacingDisplay(5.0);
         Assert.Equal(5.0, state.GetGridSpacingDisplay(), precision: 6);
+    }
+
+    [Fact]
+    public void SetActiveStep_NotifiesSubscribers_AndExpandsCollapsedDockEvenForCurrentStep()
+    {
+        var state = new ModelStateService();
+        int notifications = 0;
+        state.StateChanged += () => notifications++;
+
+        Assert.Equal(WorkflowStepId.ProjectAndUnits, state.ActiveStep);
+        Assert.Equal(PanelDockMode.Bottom, state.DockMode);
+
+        // Navigating to the already-active step while expanded is a no-op.
+        state.SetActiveStep(WorkflowStepId.ProjectAndUnits);
+        Assert.Equal(0, notifications);
+
+        // Navigating to a new step notifies subscribers.
+        state.SetActiveStep(WorkflowStepId.NodesAndGrids);
+        Assert.Equal(WorkflowStepId.NodesAndGrids, state.ActiveStep);
+        Assert.Equal(1, notifications);
+
+        // Collapsing and clicking a different step expands the dock panel.
+        state.SetDockMode(PanelDockMode.Collapsed);
+        Assert.Equal(PanelDockMode.Collapsed, state.DockMode);
+        state.SetActiveStep(WorkflowStepId.MembersAndPlates);
+        Assert.Equal(WorkflowStepId.MembersAndPlates, state.ActiveStep);
+        Assert.Equal(PanelDockMode.Bottom, state.DockMode);
+        Assert.Equal(3, notifications);
+
+        // Collapsing and clicking the currently active step also expands the dock panel.
+        state.SetDockMode(PanelDockMode.Collapsed);
+        Assert.Equal(PanelDockMode.Collapsed, state.DockMode);
+        state.SetActiveStep(WorkflowStepId.MembersAndPlates);
+        Assert.Equal(WorkflowStepId.MembersAndPlates, state.ActiveStep);
+        Assert.Equal(PanelDockMode.Bottom, state.DockMode);
+        Assert.Equal(5, notifications);
+    }
+
+    [Theory]
+    [InlineData(typeof(SpreadsheetDockPanel))]
+    [InlineData(typeof(WorkflowRail))]
+    [InlineData(typeof(TopToolbar))]
+    [InlineData(typeof(StatusBar))]
+    [InlineData(typeof(AnalyzePanel))]
+    [InlineData(typeof(AreaLoadsSpreadsheet))]
+    [InlineData(typeof(EndReleasesSpreadsheet))]
+    [InlineData(typeof(LoadCasesSpreadsheet))]
+    [InlineData(typeof(LoadCombinationsSpreadsheet))]
+    [InlineData(typeof(MaterialsSpreadsheet))]
+    [InlineData(typeof(MemberLoadsSpreadsheet))]
+    [InlineData(typeof(MembersSpreadsheet))]
+    [InlineData(typeof(NodalLoadsSpreadsheet))]
+    [InlineData(typeof(NodesSpreadsheet))]
+    [InlineData(typeof(RigidDiaphragmsSpreadsheet))]
+    [InlineData(typeof(SectionsSpreadsheet))]
+    [InlineData(typeof(ShellsSpreadsheet))]
+    [InlineData(typeof(SupportsSpreadsheet))]
+    public void ReactiveShellAndZeroParamSpreadsheets_ImplementIDisposable(Type componentType)
+    {
+        Assert.True(
+            typeof(IDisposable).IsAssignableFrom(componentType),
+            $"{componentType.Name} must implement IDisposable to unsubscribe from ModelStateService.StateChanged.");
     }
 }

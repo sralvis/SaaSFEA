@@ -1,3 +1,4 @@
+@implements IDisposable
 @inject ModelStateService State
 
 <footer class="ez-statusbar" role="status" aria-live="polite">
@@ -39,4 +40,12 @@
 @code {
     /// <summary>Invoked when the user clicks the status bar Import Diagnostics badge.</summary>
     [Parameter] public EventCallback OnDiagnosticsRequested { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => State.StateChanged -= OnStateChanged;
 }

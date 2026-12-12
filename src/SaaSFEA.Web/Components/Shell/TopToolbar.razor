@@ -1,3 +1,4 @@
+@implements IDisposable
 @inject ModelStateService State
 
 <header class="ez-toolbar" role="toolbar" aria-label="SaaSFEA main action toolbar">
@@ -203,4 +204,12 @@
     }
 
     private Task HandleRunAnalysisAsync() => State.RunAnalysisAsync();
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => State.StateChanged -= OnStateChanged;
 }

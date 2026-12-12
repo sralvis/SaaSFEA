@@ -1,6 +1,7 @@
 @using System.Globalization
 @using SaaSFEA.Core.Solvers.Dynamics
 @using SaaSFEA.Core.Solvers.Nonlinear
+@implements IDisposable
 @inject ModelStateService State
 
 <div class="ez-inspector-form">
@@ -319,4 +320,12 @@
 
     private void UpdateNl(Func<NonlinearAnalysisConfig, NonlinearAnalysisConfig> mutator) =>
         State.SetNonlinearConfig(mutator(State.NonlinearConfig));
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => State.StateChanged -= OnStateChanged;
 }

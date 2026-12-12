@@ -1,5 +1,6 @@
 @using System.Globalization
 @using SaaSFEA.Web.Components.Design
+@implements IDisposable
 @inject ModelStateService State
 
 <section class="ez-dock-panel @DockCssClass" aria-label="Dockable spreadsheet and inspector panel">
@@ -426,4 +427,12 @@
 
     private void OnResultCaseChanged(ChangeEventArgs e) =>
         State.SelectResultCase(e.Value?.ToString());
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => State.StateChanged -= OnStateChanged;
 }

@@ -1,4 +1,5 @@
 @using System.Globalization
+@implements IDisposable
 @inject ModelStateService State
 
 <SpreadsheetGrid TRow="LoadCombination"
@@ -144,4 +145,12 @@
 
         return Task.FromResult(result);
     }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => State.StateChanged -= OnStateChanged;
 }
