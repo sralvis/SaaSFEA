@@ -46,7 +46,7 @@
 ### Master Branch (Bug Fix, Theme Unification & Production Deploy)
 - [x] **[BUG-001]** Fix sidebar navigation (`WorkflowRail.razor`) not immediately updating `SpreadsheetDockPanel.razor` and zero-parameter spreadsheets (`State.StateChanged` subscription + `IDisposable` + dock auto-expand + regression tests). *(Task 1)*
 - [x] Apply unified color scheme, fonts (`Inter`, `Plus Jakarta Sans`, `JetBrains Mono`), `#0b0f19` deep navy / `#3b82f6` blue / `#06b6d4` cyan + `TheAlvisZone` brand gradient, `.grid-pattern`/`.glow-overlay`, shared `tez_theme` Dark/Light toggle, `[BETA]` badge, and reactive Three.js viewport theme observer from `TheAlvisZone`, `theEngineeringZone`, and `SaaSBridge`. *(Task 2)*
-- [ ] Publish `master` to `rp5` and `vps` via `alvis-stack-deploy` (`deploy` branch, `alvis-stack` compose/Caddyfile/scripts, `./update-stack.sh`, `docker restart caddy`, HTTP 200 verification). *(Task 3)*
+- [x] Publish `master` to `rp5` and `vps` via `alvis-stack-deploy` (`deploy` branch, `alvis-stack` compose/Caddyfile/scripts, `./update-stack.sh`, `docker restart caddy`, HTTP 200 verification). *(Task 3)*
 
 ### Beta Branch (Phase 7: Advanced ACI 318-19 Reinforced Concrete Design & Detailing)
 - [ ] Implement ACI 318-19 Auto-Rebar Sizing (`Aci318RebarCatalog`, `Aci318BeamDesignSizer`: ASTM `#3`–`#18`, $A_{s,\text{req}}$, §9.6.1.2 $A_{s,\min}$, §24.3.2 crack control, §25.2.1 clear spacing) + ACI SP-17 benchmarks. *(Task 4)*

@@ -132,7 +132,7 @@ jobs:
             # Per alvis-stack AGENTS.md: pull pre-built deploy branch into read-only mounted site dir (no Docker/AOT builds on rp5)
             cd ~/container
             if [ -d "websites/saas-fea/.git" ]; then
-              git -C websites/saas-fea fetch origin deploy
+              git -C websites/saas-fea fetch origin +refs/heads/deploy:refs/remotes/origin/deploy
               git -C websites/saas-fea reset --hard origin/deploy
             fi
             ./update-stack.sh
@@ -148,7 +148,7 @@ jobs:
             set -euo pipefail
             cd ~/container
             if [ -d "websites/saas-fea/.git" ]; then
-              git -C websites/saas-fea fetch origin deploy
+              git -C websites/saas-fea fetch origin +refs/heads/deploy:refs/remotes/origin/deploy
               git -C websites/saas-fea reset --hard origin/deploy
             fi
             ./update-stack.sh
@@ -171,7 +171,7 @@ jobs:
             # Per alvis-stack AGENTS.md: pull pre-built deploy-beta branch into read-only mounted site dir (no Docker/AOT builds on rp5)
             cd ~/container
             if [ -d "websites/saas-fea-beta/.git" ]; then
-              git -C websites/saas-fea-beta fetch origin deploy-beta
+              git -C websites/saas-fea-beta fetch origin +refs/heads/deploy-beta:refs/remotes/origin/deploy-beta
               git -C websites/saas-fea-beta reset --hard origin/deploy-beta
             fi
             ./update-stack.sh
@@ -187,7 +187,7 @@ jobs:
             set -euo pipefail
             cd ~/container
             if [ -d "websites/saas-fea-beta/.git" ]; then
-              git -C websites/saas-fea-beta fetch origin deploy-beta
+              git -C websites/saas-fea-beta fetch origin +refs/heads/deploy-beta:refs/remotes/origin/deploy-beta
               git -C websites/saas-fea-beta reset --hard origin/deploy-beta
             fi
             ./update-stack.sh
