@@ -1,0 +1,550 @@
+/* SaaSFEA Application Shell Stylesheet
+   Consumes the unified ecosystem CSS custom properties (--ez-*) defined in index.html
+   for :root.dark and :root:not(.dark). */
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--ez-bg-primary);
+    color: var(--ez-text-primary);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+h1, h2, h3, h4, .ez-heading, .ez-tool-title, .ez-modal-title {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    letter-spacing: -0.015em;
+}
+
+#app {
+    width: 100%;
+    height: 100%;
+}
+
+button, input, select, textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+}
+
+/* Scrollbar styling matching theEngineeringZone dark theme */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--ez-bg-primary);
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--ez-bg-elevated);
+    border-radius: 4px;
+    border: 1px solid var(--ez-border);
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--ez-text-secondary);
+}
+
+/* Shared Engineering Button & Input Primitives */
+.ez-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--ez-border);
+    border-radius: 5px;
+    background-color: var(--ez-bg-secondary);
+    color: var(--ez-text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.ez-btn:hover:not(:disabled) {
+    background-color: var(--ez-bg-elevated);
+    border-color: var(--ez-accent);
+}
+
+.ez-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.ez-btn-primary {
+    background: linear-gradient(135deg, var(--ez-accent) 0%, var(--ez-accent-hover) 100%);
+    border-color: var(--ez-accent);
+    color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 2px 10px rgba(59, 130, 246, 0.22);
+}
+
+.ez-btn-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, var(--ez-accent-hover) 0%, var(--ez-accent-cyan) 100%);
+    border-color: var(--ez-accent-hover);
+    color: #ffffff;
+}
+
+.ez-btn-danger {
+    background-color: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: var(--ez-danger-text);
+    font-weight: 600;
+}
+
+.ez-btn-danger:hover:not(:disabled) {
+    background-color: rgba(239, 68, 68, 0.28);
+    border-color: var(--ez-danger);
+    color: var(--ez-danger-text-hover);
+}
+
+.ez-btn-ghost {
+    background-color: transparent;
+    border-color: transparent;
+}
+
+.ez-btn-ghost:hover:not(:disabled) {
+    background-color: var(--ez-bg-elevated);
+    border-color: var(--ez-border);
+}
+
+.ez-btn-icon {
+    padding: 0 7px;
+    min-width: 28px;
+}
+
+.ez-select,
+.ez-input {
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--ez-border);
+    border-radius: 5px;
+    background-color: var(--ez-bg-primary);
+    color: var(--ez-text-primary);
+    font-size: 12px;
+    outline: none;
+}
+
+.ez-select:focus,
+.ez-input:focus {
+    border-color: var(--ez-accent);
+}
+
+/* Segmented control (e.g., 2D / 3D toggle) */
+.ez-segmented {
+    display: inline-flex;
+    align-items: center;
+    background-color: var(--ez-bg-primary);
+    border: 1px solid var(--ez-border);
+    border-radius: 5px;
+    padding: 2px;
+    gap: 2px;
+}
+
+.ez-segmented-btn {
+    height: 22px;
+    padding: 0 9px;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--ez-text-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+
+.ez-segmented-btn:hover {
+    color: var(--ez-text-primary);
+}
+
+.ez-segmented-btn.active {
+    background-color: var(--ez-accent);
+    color: #ffffff;
+}
+
+/* Status Badges */
+.ez-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--ez-border);
+    background-color: var(--ez-bg-primary);
+    color: var(--ez-text-secondary);
+}
+
+.ez-badge-success {
+    border-color: var(--ez-success);
+    color: var(--ez-success);
+}
+
+.ez-badge-warning {
+    border-color: var(--ez-warning);
+    color: var(--ez-warning);
+}
+
+.ez-badge-danger {
+    border-color: var(--ez-danger);
+    color: var(--ez-danger);
+}
+
+.ez-badge-accent {
+    border-color: var(--ez-accent);
+    color: var(--ez-accent);
+}
+
+/* Data Tables inside Dockable Panel */
+.ez-table-wrap {
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+}
+
+.ez-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ez-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--ez-bg-elevated);
+    color: var(--ez-text-secondary);
+    font-weight: 600;
+    text-align: left;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--ez-border-strong);
+    border-right: 1px solid var(--ez-border-strong);
+    white-space: nowrap;
+}
+
+.ez-table td {
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--ez-border);
+    border-right: 1px solid var(--ez-border);
+    color: var(--ez-text-primary);
+    white-space: nowrap;
+}
+
+.ez-table tr:hover td {
+    background-color: var(--ez-accent-hover-soft);
+}
+
+.ez-table tr.selected td {
+    background-color: var(--ez-accent-soft);
+}
+
+.ez-mono,
+code,
+pre,
+.ez-badge,
+.ez-step-num {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Shared Brand, Beta Badge & Theme Toggle Primitives */
+.ez-brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: linear-gradient(135deg, var(--ez-accent) 0%, var(--ez-accent-cyan) 100%);
+    color: #ffffff;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.25);
+}
+
+.ez-brand-name {
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    font-size: 14.5px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    background: var(--ez-brand-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.ez-beta-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(162, 28, 175, 0.16));
+    color: var(--ez-warning);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    flex-shrink: 0;
+}
+
+.ez-beta-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #f59e0b, #a855f7);
+    animation: ezBetaPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes ezBetaPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+.ez-theme-toggle {
+    gap: 5px;
+    padding: 0 9px;
+}
+
+.ez-theme-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.ez-icon-sun {
+    color: #fbbf24;
+}
+
+.ez-icon-moon {
+    color: var(--ez-accent);
+}
+
+/* Modal Backdrop */
+.ez-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background-color: rgba(2, 6, 23, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.ez-modal {
+    width: 100%;
+    max-width: 680px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--ez-bg-secondary);
+    border: 1px solid var(--ez-border);
+    border-radius: 8px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+}
+
+.ez-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background-color: var(--ez-bg-primary);
+    border-bottom: 1px solid var(--ez-border);
+}
+
+.ez-modal-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ez-text-primary);
+}
+
+.ez-modal-body {
+    padding: 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.ez-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 16px;
+    background-color: var(--ez-bg-primary);
+    border-top: 1px solid var(--ez-border);
+}
+
+/* Blazor Error UI */
+#blazor-error-ui {
+    background: var(--ez-danger);
+    color: var(--ez-text-primary);
+    bottom: 0;
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 2000;
+}
+
+/* Print-Ready Engineering Report Media Rules */
+@media print {
+    @page {
+        margin: 0.5in;
+    }
+
+    html, body, #app, .ez-app-root, .ez-shell, .ez-shell-body, .ez-workspace,
+    .ez-dock-panel, .ez-dock-body, .ez-design-pane, .ez-report-preview-scroll {
+        height: auto !important;
+        min-height: 0 !important;
+        width: 100% !important;
+        overflow: visible !important;
+        position: static !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+
+    .ez-toolbar,
+    .ez-rail,
+    .ez-viewport-host,
+    .ez-status-bar,
+    .ez-dock-header,
+    .ez-modal-backdrop,
+    .no-print,
+    #blazor-error-ui {
+        display: none !important;
+    }
+
+    .ez-print-report {
+        max-width: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .ez-rpt-member-block {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+}
+
+/* Standalone /tools/ Widget Shared Styles */
+.ez-tool-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+
+.ez-tool-title {
+    margin: 0 0 4px 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--ez-text-primary);
+}
+
+.ez-tool-desc {
+    margin: 0;
+    color: var(--ez-text-secondary);
+    font-size: 13px;
+}
+
+.ez-tool-card {
+    background-color: var(--ez-bg-secondary);
+    border: 1px solid var(--ez-border);
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ez-tool-card-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ez-text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ez-tool-grid-2 {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+@media (max-width: 920px) {
+    .ez-tool-grid-2 {
+        grid-template-columns: 1fr;
+    }
+}
+
+.ez-tool-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+}
+
+.ez-tool-kpi {
+    padding: 10px 12px;
+    border-radius: 6px;
+    background-color: var(--ez-bg-primary);
+    border: 1px solid var(--ez-border);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.ez-tool-kpi > span {
+    font-size: 11px;
+    color: var(--ez-text-secondary);
+}
+
+.ez-tool-kpi > strong {
+    font-size: 15px;
+    color: var(--ez-text-primary);
+}
+
+.ez-tool-svg-box {
+    width: 100%;
+    background-color: var(--ez-bg-primary);
+    border: 1px solid var(--ez-border);
+    border-radius: 6px;
+    overflow: hidden;
+}
