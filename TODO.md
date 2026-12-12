@@ -55,4 +55,4 @@
 - [x] Implement ACI 318-19 Two-Way Slab Wood-Armer Flexure ($M_x^*, M_y^*$) and §22.6 Punching Shear ($b_0, v_c, \gamma_v$) integrated with Plate/Shell FEA results + benchmarks. *(Task 7)*
 - [x] Build Step 10 Concrete UI: interactive SVG Column P-M Interaction Diagram (`ConcretePmDiagram.razor`), SVG RC Section Detailer (`ConcreteSectionSvg.razor`), per-member rebar overrides, and print report extensions with blank `Checked By: _______________` blocks. *(Task 8)*
 - [x] Living docs audit, zero-PII verification, and 100% green build & benchmark gate on `beta`. *(Task 9)*
-- [ ] Publish verified `beta` branch to `/beta/fea/` on `rp5` and `vps` (`deploy-beta` branch via `alvis-stack-deploy`). *(Task 10)*
+- [x] Publish verified `beta` branch to `/beta/fea/` on `rp5` and `vps` (`deploy-beta` branch via `alvis-stack-deploy`). *(Task 10)*
